@@ -71,9 +71,14 @@
         </div>
         <div class="col-md-10">
             <div class="panel panel-default">
-                <div class="panel-heading">
+                <div class="panel-heading clearfix">
                     <span class="fa-solid fa-bullseye"></span> {{ name }}
                     <span class="pull-right">
+                        {% if can_view_hc_metrics %}
+                            <a href="{% url 'hc_participation_metrics' %}" class="btn btn-secondary btn-sm" style="margin-right: 10px;">
+                                <i class="fa-solid fa-chart-column" aria-hidden="true"></i> Metrics Dashboard
+                            </a>
+                        {% endif %}
                         {% if can_run_hc_evaluation %}
                             <form method="post" action="{% url 'run_hc_evaluation' %}" style="display: inline; margin-right: 10px;">
                                 {% csrf_token %}

@@ -7,9 +7,10 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST, require_http_methods
 
+from dojo.api_v2.permissions import UserHasPermissionMetricsPanel
 from dojo.utils import get_page_items, add_breadcrumb, Product_Tab
 from dojo.templatetags.authorization_tags import is_in_group
-from dojo.models import Product
+from dojo.models import Product, Product_Type
 from dojo.engine_participation.models import (
     HCParticipation,
 )
@@ -100,6 +101,27 @@ def hc_participations(request: HttpRequest) -> HttpResponse:
         "preselect_form": HCPreselectionForm(),
         "hc_summary": summary,
         "current_execution_started_at": current_execution_started_at,
+        "can_view_hc_metrics": UserHasPermissionMetricsPanel().has_permission(request, None),
+    })
+
+
+@require_http_methods(["GET"])
+def hc_participation_metrics(request: HttpRequest) -> HttpResponse:
+    if not request.user.is_authenticated or not UserHasPermissionMetricsPanel().has_permission(request, None):
+        raise PermissionDenied
+
+    add_breadcrumb(
+        title="Specialized DevSecOps Testing Requests",
+        top_level=True,
+        request=request,
+    )
+    add_breadcrumb(title="Participation Metrics", top_level=False, request=request)
+    return render(request, "dojo/hc_participation/metrics.html", {
+        "name": _("Specialized DevSecOps Participation Metrics"),
+        "recommendations": HCParticipation.RECOMMENDATION_CHOICES,
+        "statuses": HCParticipation.STATUS_CHOICES,
+        "criticalities": HCParticipation.BUSSINESS_CRITICALITY_CHOICES,
+        "product_types": Product_Type.objects.order_by("name").values("id", "name"),
     })
 
 
