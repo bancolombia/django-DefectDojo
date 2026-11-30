@@ -2487,6 +2487,13 @@ class ReviewFindingForm(forms.Form):
         label="Retest",
         help_text="Enable retest options.",
     )
+    retest_description = forms.CharField(
+        required=False,
+        max_length=2400,
+        help_text="Please provide a reason for requesting a retest.",
+        widget=forms.Textarea,
+        label="Retest description:",
+    )
     flows = forms.ModelMultipleChoiceField(
         queryset=InputFlow.objects.none(),
         required=False,
@@ -2519,7 +2526,10 @@ class ReviewFindingForm(forms.Form):
         if finding is not None:
             users, __, __ = helper_f.get_reviewers_for_finding(finding)
             self.fields["flows"].queryset = InputFlow.objects.filter(
-                engagement=finding.test.engagement
+                engagement=finding.test.engagement,
+                engagement__in=get_authorized_engagements(
+                    Permissions.Input_Flow_View
+                ),
             ).order_by("flowName")
         else:
             users = get_authorized_users(Permissions.Finding_Edit).filter(
@@ -2551,8 +2561,17 @@ class ReviewFindingForm(forms.Form):
             msg = "Please select at least one user from the reviewers list"
             raise ValidationError(msg)
         if not cleaned_data.get("retest"):
+            cleaned_data["retest_description"] = ""
             cleaned_data["flows"] = InputFlow.objects.none()
             cleaned_data["hackers"] = Dojo_User.objects.none()
+        else:
+            if not cleaned_data.get("retest_description"):
+                self.add_error("retest_description", "Please provide a reason for requesting a retest.")
+            if not cleaned_data.get("flows"):
+                self.add_error("flows", "Please select at least one input flow.")
+            if not cleaned_data.get("hackers"):
+                self.add_error("hackers", "Please select at least one hacker.")
+
         return cleaned_data
 
     def clean_proof_file(self):

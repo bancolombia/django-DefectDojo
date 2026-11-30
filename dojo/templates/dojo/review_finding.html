@@ -31,6 +31,9 @@
             function toggleRetest() {
                 const enabled = $("#id_retest").is(":checked");
 
+                $("#id_retest_description").closest(".form-group").toggle(enabled);
+                $("#id_retest_description").prop("disabled", !enabled);
+
                 $("#id_flows").closest(".form-group").toggle(enabled);
                 $("#id_flows").prop("disabled", !enabled);
 

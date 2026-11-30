@@ -1685,7 +1685,16 @@ def request_finding_review(request, fid):
     if request.method == "POST":
         form = ReviewFindingForm(request.POST, request.FILES, finding=finding, user=user)
 
+        # Preserve authorization and engagement restrictions during POST validation.
+        form.fields["findings_review"].queryset = (
+            form.fields["findings_review"].queryset & finding_choices
+        )
+
         if form.is_valid():
+            retest = form.cleaned_data.get("retest", False)
+            retest_description = form.cleaned_data.get("retest_description", "")
+            flows = form.cleaned_data.get("flows")
+            hackers = form.cleaned_data.get("hackers")
             now = timezone.now()
             new_note = Notes()
             new_note.entry = "Review Request: " + form.cleaned_data["entry"]
@@ -1713,7 +1722,7 @@ def request_finding_review(request, fid):
             logger.debug(f"Asking {reviewers_string} for review")
             finding_ids = [f.id for f in findings]
             role, tag_name = finding_helper.get_group_reviewers_for_finding(findings[0])
-            groups = ["Reviewers_" + role, "Reviewers_" + tag_name]
+            groups = [f"Reviewers_{value}" for value in (role, tag_name) if value]
             grops_validation = GeneralSettings.get_value("GROUPS_SECURITY_PEER_REVIEW", ["Reviewers_Maintainer"])
             if set(groups) & set(grops_validation):
                 create_azure_work_item_task.apply_async(args=(
@@ -1781,6 +1790,30 @@ def request_finding_review(request, fid):
                     description=f'User {user.get_full_name()}({user.id}) has requested that user(s) {reviewers_string} review the finding "{finding.title}" for accuracy:\n\n{new_note}',
                     icon="check",
                     url=reverse("view_finding", args=(finding.id,)),
+                )
+
+            if retest:
+                create_azure_work_item_task.apply_async(
+                    args=(
+                        f"Request Retest {fid}",
+                        retest_description,
+                        user.username,
+                        None,
+                        finding_ids,
+                    ),
+                    kwargs={"retest": True},
+                )
+
+                create_notification(
+                    event="review_requested",
+                    title="Retest requested",
+                    subject="Retest Requested",
+                    requested_by=user,
+                    hackers=hackers,
+                    recipients=[hacker.username for hacker in hackers],
+                    description="A retest has been requested.",
+                    icon="check",
+                    retest=True,
                 )
 
             messages.add_message(
