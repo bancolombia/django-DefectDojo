@@ -120,25 +120,25 @@ core-util-is@~1.0.0:
   resolved "https://registry.yarnpkg.com/core-util-is/-/core-util-is-1.0.3.tgz#a6042d3634c2b27e9328f837b965fac83808db85"
   integrity sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ==
 
-datatables.net-bs@^3.1:
-  version "3.1.2"
-  resolved "https://registry.yarnpkg.com/datatables.net-bs/-/datatables.net-bs-3.1.2.tgz#45ad19874c726e42f6287e4155fc9db090c38e79"
-  integrity sha512-P+s9NHoDJmmrfKvTi7lOoyaEeOTs7HE1esBXCHZ1QqBxsLPHDn2tlqZSUkbFqvNjalO5dGLv3EK//U8OoXB4yA==
+datatables.net-bs@^3:
+  version "3.1.6"
+  resolved "https://registry.yarnpkg.com/datatables.net-bs/-/datatables.net-bs-3.1.6.tgz#e61e84fb374d58bf13663e741819c0a7ec0f6ee9"
+  integrity sha512-HBaT/F7S1UosQ8aZ1XvyEZotL8b7igWo+JhNLIGkvEtWdwn6JFwFNxHxh14JHdiX2i/hTlkMToEEzNKy6Cg1HQ==
   dependencies:
-    datatables.net "3.1.2"
+    datatables.net "3.1.6"
 
-datatables.net-buttons-bs@^4.1.3:
-  version "4.1.3"
-  resolved "https://registry.yarnpkg.com/datatables.net-buttons-bs/-/datatables.net-buttons-bs-4.1.3.tgz#44240e0cd7a0b3e2777557a3cedded499e98b231"
-  integrity sha512-ozBhH5tBSEu8FwAjh0IBvLLTRajHWZ8eMdzuUmNwca/imIZcLdEHd9Ky0QYSOUi/RN8poHcUHbzhwwgHT8wRgw==
+datatables.net-buttons-bs@^4.1.4:
+  version "4.1.4"
+  resolved "https://registry.yarnpkg.com/datatables.net-buttons-bs/-/datatables.net-buttons-bs-4.1.4.tgz#ff19c4e0f1100c4ad7e5ddedeaed9820bd2e1447"
+  integrity sha512-Dm1KpUqcN2jnNx7aQYnrXRNF3dmrYp40/nmyplk7RZrQy9DcDBWVJPpd8D+HWL5JwkOWpHsDqdp71AqUn3HlnA==
   dependencies:
-    datatables.net-bs "^3.1"
-    datatables.net-buttons "4.1.3"
+    datatables.net-bs "^3"
+    datatables.net-buttons "4.1.4"
 
-datatables.net-buttons@4.1.3:
-  version "4.1.3"
-  resolved "https://registry.yarnpkg.com/datatables.net-buttons/-/datatables.net-buttons-4.1.3.tgz#24b7490e4c556bd805328e75256ed864300be82b"
-  integrity sha512-8ss6wBBfh5RUUYzNtbV+USx7L3Neu+KdjT+VU2by5HIEDZ0cf1xz0MNiIHUp3aPpN0tyMB5e0M9Vp2YGCEACPQ==
+datatables.net-buttons@4.1.4:
+  version "4.1.4"
+  resolved "https://registry.yarnpkg.com/datatables.net-buttons/-/datatables.net-buttons-4.1.4.tgz#209c4234eaebae7a3e2f9dcf9da3f92c82cc2c15"
+  integrity sha512-OvJ9q1u3OSuZP+9WXQPFrWMbeOaG2BZ5YgbtYMnAg5dQNlivZ6Xi0r/Ugvu0XFvbpiTftG+GD8tndpcTug33kA==
   dependencies:
     datatables.net "^3.1"
 
@@ -149,10 +149,10 @@ datatables.net-colreorder@^3.1.2:
   dependencies:
     datatables.net "^3.1"
 
-datatables.net@3.1.2:
-  version "3.1.2"
-  resolved "https://registry.yarnpkg.com/datatables.net/-/datatables.net-3.1.2.tgz#a5a50257bf87b0f70eca710f6ef0feeb763c5556"
-  integrity sha512-6PnhPw9lrPASP2n1t13zW595aKB41j3Qt6iykFVV6aohGtSF3CTjwQ+RsdlrGUQTj/Ji0or8+9Q7mMpf4YY1cQ==
+datatables.net@3.1.6:
+  version "3.1.6"
+  resolved "https://registry.yarnpkg.com/datatables.net/-/datatables.net-3.1.6.tgz#6f2991dfebf03fc35b225d0c284af59c94bc5cfa"
+  integrity sha512-gHQ2TCiDmN7t5FajFAnCiT8AYxLOtmVaDZELedy79mStrRqxJM7yIU/suknM77b5FeqXrHEYDsitAz8jZGJ1Dw==
 
 datatables.net@^3.1, datatables.net@^3.1.5:
   version "3.1.5"
