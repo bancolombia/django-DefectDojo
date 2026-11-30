@@ -88,7 +88,7 @@ def dashboard_v2(request: HttpRequest) -> HttpResponse:
         return render(request, 'dojo/new_dashboard.html', {
         'name': page_name,
         'mf_frontend_defect_dojo_url': settings.MF_FRONTEND_DEFECT_DOJO_URL,
-        'mf_frontend_defect_dojo_path': settings.MF_FRONTEND_DEFECT_DOJO_PATH.get("metrics_scan_cycle"),
+        'mf_frontend_defect_dojo_path': "/main",
         'mf_frontend_defect_dojo_params': mf_frontend_defect_dojo_params,
         'role': role,
         'user': user,

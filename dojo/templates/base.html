@@ -570,6 +570,13 @@
                                                         {% trans "Engineer Metrics" %}
                                                     </a>
                                                 </li> -->
+                                                {% if "Metrics_Panel_Dashboard"|has_role_permission %}
+                                                    <li>
+                                                        <a rel="noopener noreferrer" href="{% url 'metrics_panel_dashboard' %}">
+                                                            {% trans "Metrics Panel Dashboard" %}
+                                                        </a>
+                                                    </li>
+                                                {% endif %}
                                                  <li>
                                                     <a rel="noopener noreferrer" href="{% url 'metrics_panel_tenable' %}">
                                                         {% trans "Metrics Panel Tenable" %}
