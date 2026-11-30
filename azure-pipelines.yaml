@@ -167,10 +167,11 @@ steps:
 
   # condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
 
-- task: ArtifactoryGenericUpload@2
-  displayName: "Artifactory Generic Upload"
+- task: JFrogGenericArtifacts@2
+  displayName: "JFrog Generic Upload"
   inputs:
-    artifactoryService: Artifactory
+    command: Upload
+    connection: JfrogArtifactory
     fileSpec: |
       {
         "files": [
