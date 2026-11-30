@@ -56,8 +56,8 @@ def get_product_type_groups_for_group(group):
 def get_group_member_roles():
     return Role.objects.exclude(name="API_Importer").exclude(name="Writer")
 
-def get_users_for_group(group_name):
-    if group_name in GeneralSettings.get_value("GROUPS_SECURITY_PEER_REVIEW", []):
+def get_users_for_group(group_name, clear_review=False):
+    if group_name in GeneralSettings.get_value("GROUPS_SECURITY_PEER_REVIEW", []) and clear_review is False:
         group_members = [Dojo_Group_Member.objects.filter(group__name=group_name).values_list("user", flat=True)[1]]
     else:
         group_members = Dojo_Group_Member.objects.filter(group__name=group_name).values_list("user", flat=True)

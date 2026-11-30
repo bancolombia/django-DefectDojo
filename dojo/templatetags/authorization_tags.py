@@ -83,7 +83,7 @@ def user_can_clear_peer_review(finding, user):
     finding_under_review = finding.under_review
     role, tag_name = get_group_reviewers_for_finding(finding)
     groups = [f"Reviewers_{role}", f"Reviewers_{tag_name}"]
-    users = get_users_for_group(groups[0]) | get_users_for_group(groups[1])
+    users = get_users_for_group(groups[0], True) | get_users_for_group(groups[1], True)
     user_requesting_review = False
     if user == finding.review_requested_by or user in users:
         user_requesting_review = True

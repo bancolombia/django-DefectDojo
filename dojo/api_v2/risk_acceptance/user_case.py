@@ -21,6 +21,7 @@ class UseCaseRiskAcceptance:
         self.__is_long_risk_acceptance = validate_data["long_term_acceptance"]
         self.__product = get_product(self.__accepted_findings[0])
         self.__product_type = self.__product.prod_type 
+        self.__engagement = validate_data["accepted_findings"][0].test.engagement
         self.__severity = self.__get_severity()
         self.__priority = self.__get_priority()
     
@@ -90,6 +91,13 @@ class UseCaseRiskAcceptance:
                 risk_accepted=True,
                 verified=True
             )
+    
+    def __save(self, risk_acceptance):
+        risk_acceptance.save()
+
+    def __asigned_engagement(self, risk_acceptance):
+        """Assign the engagement to the risk acceptance based on the request data."""
+        risk_acceptance.engagement_set.add(self.__engagement)
 
     def __create_risk_acceptance(self) -> Risk_Acceptance:
         """Create the risk acceptance with the validated data."""
@@ -127,5 +135,7 @@ class UseCaseRiskAcceptance:
         self.__abuse_control()
         self.__validate_findings_black_list()
         instance = self.__create_risk_acceptance()
-        instance = self.__asigned_status(instance)
+        self.__asigned_engagement(instance)
+        self.__asigned_status(instance)
+        self.__save(instance)
         return instance

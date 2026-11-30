@@ -382,7 +382,7 @@ class UserHasEngagementPermission(permissions.BasePermission):
 class UserHasRiskAcceptancePermission(permissions.BasePermission):
     # Permission checks for related objects (like notes or metadata) can be moved
     # into a seperate class, when the legacy authorization will be removed.
-    path_risk_acceptance_post = re.compile(r"^/api/v2/risk_acceptances/$")
+    path_risk_acceptance_post = re.compile(r"^/api/v2/risk_acceptance/$")
     path_risk_acceptance = re.compile(r"^/api/v2/risk_acceptance/\d+/$")
     path_risk_acceptance_bulk = re.compile(r"^/api/v2/risk_acceptance/\d+/accept_bulk/$")
 
@@ -405,7 +405,7 @@ class UserHasRiskAcceptancePermission(permissions.BasePermission):
                     return check_field_permissions(request, Risk_Acceptance, "risk_acceptance")
             else:
                 return check_post_permission(
-                    request, Product, "product", Permissions.Risk_Acceptance,
+                    request, Finding, "accepted_findings", Permissions.Risk_Acceptance,
                 )
         return True
 
