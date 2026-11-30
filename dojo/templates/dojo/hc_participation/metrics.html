@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% load static %}
+{% load i18n %}
+
+{% block add_css %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'dojo/css/hc_participation_metrics.css' %}">
+{% endblock %}
+
+{% block content %}
+    {{ block.super }}
+    <div id="hc-metrics-dashboard" data-endpoint="{% url 'api_hc_metrics' %}" data-csrf-token="{{ csrf_token }}">
+        <div class="clearfix hc-metrics-heading">
+            <a href="{% url 'hc_participations' %}" class="btn btn-default pull-right">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {% trans "Back to requests" %}
+            </a>
+            <h2>{{ name }}</h2>
+        </div>
+        <div class="row">
+            <aside class="col-md-3" aria-labelledby="hc-metrics-filters-title">
+                <div class="panel panel-default filters">
+                    <div class="panel-heading" id="hc-metrics-filters-title">{% trans "Filters" %}</div>
+                    <form id="hc-metrics-filters" method="get" class="panel-body">
+                        <div class="form-group">
+                            <label for="hc-date-from">{% trans "From (inclusive)" %}</label>
+                            <input type="date" id="hc-date-from" name="date_from" class="form-control input-sm">
+                        </div>
+                        <div class="form-group">
+                            <label for="hc-date-to">{% trans "To (inclusive)" %}</label>
+                            <input type="date" id="hc-date-to" name="date_to" class="form-control input-sm">
+                        </div>
+                        <div class="form-group">
+                            <label for="hc-recommendation">{% trans "Recommendation" %}</label>
+                            <select id="hc-recommendation" name="recommendation" class="form-control input-sm">
+                                <option value="">{% trans "All" %}</option>
+                                {% for value, label in recommendations %}
+                                    <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="hc-status">{% trans "Current status" %}</label>
+                            <select id="hc-status" name="status" class="form-control input-sm">
+                                <option value="">{% trans "All" %}</option>
+                                {% for value, label in statuses %}
+                                    <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="hc-criticality">{% trans "Business criticality" %}</label>
+                            <select id="hc-criticality" name="business_criticality" class="form-control input-sm">
+                                <option value="">{% trans "All" %}</option>
+                                {% for value, label in criticalities %}
+                                    <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="hc-product-type">{% trans "Product type" %}</label>
+                            <select id="hc-product-type" name="product_type" class="form-control input-sm">
+                                <option value="">{% trans "All" %}</option>
+                                {% for product_type in product_types %}
+                                    <option value="{{ product_type.id }}">{{ product_type.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="text-center hc-metrics-filter-actions">
+                            <button type="submit" class="btn btn-secondary btn-sm" id="hc-metrics-apply">{% trans "Apply" %}</button>
+                            <button type="button" class="btn btn-link btn-sm" id="hc-metrics-clear">[{% trans "Clear Filters" %}]</button>
+                        </div>
+                        <p class="help-block small">
+                            {% trans "Leave dates empty for all retained records. A date window can represent an execution, but does not identify a formal cycle." %}
+                        </p>
+                    </form>
+                </div>
+            </aside>
+            <div class="col-md-9 hc-metrics-content">
+                <noscript><div class="alert alert-warning">{% trans "Enable JavaScript to load participation metrics." %}</div></noscript>
+                <p id="hc-metrics-loading" role="status" aria-live="polite" hidden>{% trans "Loading metrics..." %}</p>
+                <div id="hc-metrics-error" class="alert alert-danger" role="alert" hidden></div>
+                <div id="hc-metrics-results" hidden>
+                    <p id="hc-metrics-metadata" class="text-muted"></p>
+                    <div class="alert alert-info" id="hc-metrics-semantics"></div>
+                    <div class="row text-center hc-metrics-kpis">
+                        <div class="col-xs-6 col-md-3"><div class="panel panel-default panel-body">
+                            <strong data-summary="requests">-</strong><span>{% trans "Requests created in period" %}</span>
+                        </div></div>
+                        <div class="col-xs-6 col-md-3"><div class="panel panel-default panel-body">
+                            <strong data-summary="products">-</strong><span>{% trans "Unique products" %}</span>
+                        </div></div>
+                        <div class="col-xs-6 col-md-3"><div class="panel panel-default panel-body">
+                            <strong data-summary="preselected_pending">-</strong><span>{% trans "Preselected pending" %}</span>
+                        </div></div>
+                        <div class="col-xs-6 col-md-3"><div class="panel panel-default panel-body">
+                            <strong id="hc-awaiting-approval">-</strong><span>{% trans "Awaiting final approval" %}</span>
+                        </div></div>
+                    </div>
+                    <div id="hc-metrics-empty" class="alert alert-warning" role="status" hidden>
+                        {% trans "No postulations or recorded activity match these filters. Current module capacity is shown below independently." %}
+                    </div>
+                    <div id="hc-metrics-analytics">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="panel panel-default">
+                                    <div class="panel-heading" id="hc-series-title">{% trans "Postulation cohorts by month (requests)" %}</div>
+                                    <div class="panel-body">
+                                        <div id="hc-series-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-series-title"></div>
+                                        <p class="text-muted">{% trans "Only populated periods are shown. Product counts across periods are not additive." %}</p>
+                                        <details><summary>{% trans "View chart data" %}</summary><div id="hc-series-table" class="table-responsive"></div></details>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="panel panel-default">
+                                    <div class="panel-heading" id="hc-activity-series-title">{% trans "Recorded activity by month (events)" %}</div>
+                                    <div class="panel-body">
+                                        <div id="hc-activity-series-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-activity-series-title"></div>
+                                        <p class="text-muted">{% trans "Changes recorded in the selected dates, even for requests created earlier. Repeated changes count as separate events." %}</p>
+                                        <details><summary>{% trans "View chart data" %}</summary><div id="hc-activity-series-table" class="table-responsive"></div></details>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="panel panel-default">
+                                    <div class="panel-heading" id="hc-demand-title">{% trans "Ingress demand by origin (requests)" %}</div>
+                                    <div class="panel-body">
+                                        <div id="hc-demand-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-demand-title"></div>
+                                        <details><summary>{% trans "View chart data" %}</summary><div id="hc-demand-table" class="table-responsive"></div></details>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="panel panel-default">
+                                    <div class="panel-heading" id="hc-decisions-title">{% trans "Current decisions (requests)" %}</div>
+                                    <div class="panel-body">
+                                        <div id="hc-decisions-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-decisions-title"></div>
+                                        <details><summary>{% trans "View chart data" %}</summary><div id="hc-decisions-table" class="table-responsive"></div></details>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="panel panel-default">
+                                    <div class="panel-heading" id="hc-status-title">{% trans "Current request statuses" %}</div>
+                                    <div class="panel-body">
+                                        <div id="hc-status-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-status-title"></div>
+                                        <details><summary>{% trans "View chart data" %}</summary><div id="hc-status-table" class="table-responsive"></div></details>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="panel panel-default">
+                                    <div class="panel-heading" id="hc-criticality-title">{% trans "Evaluation criticality (requests)" %}</div>
+                                    <div class="panel-body">
+                                        <div id="hc-criticality-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-criticality-title"></div>
+                                        <details><summary>{% trans "View chart data" %}</summary><div id="hc-criticality-table" class="table-responsive"></div></details>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="panel panel-default">
+                            <div class="panel-heading" id="hc-aging-title">{% trans "Age of open requests since creation" %}</div>
+                            <div class="panel-body">
+                                <div id="hc-aging-chart" class="hc-metrics-chart" role="img" aria-labelledby="hc-aging-title"></div>
+                                <details><summary>{% trans "View chart data" %}</summary><div id="hc-aging-table" class="table-responsive"></div></details>
+                            </div>
+                        </div>
+                        <div class="panel panel-default">
+                            <div class="panel-heading">{% trans "Processing times (days)" %}</div>
+                            <div class="panel-body">
+                                <p class="text-muted">{% trans "Calculated from all recorded transitions of requests created in the selected dates, including later decisions. Each review passage is a sample; creation-to-review always starts at original creation." %}</p>
+                                <div id="hc-timings-table" class="table-responsive"></div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6"><div class="panel panel-default">
+                                <div class="panel-heading">{% trans "Recorded activity in selected dates" %}</div>
+                                <div class="panel-body table-responsive" id="hc-activity-table"></div>
+                            </div></div>
+                            <div class="col-md-6"><div class="panel panel-default">
+                                <div class="panel-heading">{% trans "Current product types" %}</div>
+                                <div class="panel-body table-responsive" id="hc-product-types-table"></div>
+                            </div></div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6"><div class="panel panel-default">
+                                <div class="panel-heading">{% trans "Retained manual postulation criteria" %}</div>
+                                <div class="panel-body table-responsive" id="hc-manual-criteria-table"></div>
+                            </div></div>
+                            <div class="col-md-6"><div class="panel panel-default">
+                                <div class="panel-heading">{% trans "Retained ingress confirmation criteria" %}</div>
+                                <div class="panel-body table-responsive" id="hc-confirmation-criteria-table"></div>
+                            </div></div>
+                        </div>
+                        <p class="text-muted">
+                            {% trans "Rejected ingress includes requests finalized at closure; rejected removals mean continuity. Approved is recorded approval, not externally verified execution. Historical preselection totals cannot be reconstructed." %}
+                        </p>
+                    </div>
+                    <div class="panel panel-info" id="hc-current-capacity">
+                        <div class="panel-heading">{% trans "Current module capacity - independent of every filter above" %}</div>
+                        <div class="panel-body">
+                            <p id="hc-execution-start" class="text-muted"></p>
+                            <div class="row text-center hc-metrics-kpis">
+                                <div class="col-xs-6 col-md-3"><strong data-snapshot="available_approvals">-</strong><span>{% trans "Available approvals" %}</span></div>
+                                <div class="col-xs-6 col-md-3"><strong data-snapshot="overcommitted_approvals">-</strong><span>{% trans "Overcommitted approvals" %}</span></div>
+                                <div class="col-xs-6 col-md-3"><strong data-snapshot="preselected_pending">-</strong><span>{% trans "Preselected pending" %}</span></div>
+                                <div class="col-xs-6 col-md-3"><strong data-snapshot="carried_over_ingress">-</strong><span>{% trans "Carried-over ingress" %}</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block postscript %}
+    {{ block.super }}
+    <script src="{% static 'flot/jquery.flot.js' %}"></script>
+    <script src="{% static 'flot/jquery.flot.resize.js' %}"></script>
+    <script src="{% static 'dojo/js/engine_participation/metrics.js' %}"></script>
+{% endblock %}
