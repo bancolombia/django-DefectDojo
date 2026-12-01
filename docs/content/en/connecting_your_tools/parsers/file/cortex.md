@@ -11,3 +11,6 @@ serverless, and image findings.
 
 These reports use the same CSV field structure as Prisma reports. Cortex
 custom tags are preserved on imported findings.
+
+### Sample Scan Data
+Sample Cortex scans can be found [here](https://github.com/DefectDojo/django-DefectDojo/tree/master/unittests/scans/cortex).
