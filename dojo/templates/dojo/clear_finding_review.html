@@ -16,6 +16,18 @@
     <form class="form-horizontal" action="{% url 'clear_finding_review' finding.id %}" method="post" enctype="multipart/form-data">
         {% csrf_token %}
         {% include "dojo/form_fields.html" with form=form %}
+        {% if retest_flows %}
+            <div class="form-group">
+                <label class="col-sm-2 control-label">Flows</label>
+                <div class="col-sm-10">
+                    <ul>
+                        {% for flow in retest_flows %}
+                            <li>{{ flow.flowName }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+        {% endif %}
         <div class="form-group">
             <div class="col-sm-offset-2 col-sm-10">
                 <input class="btn btn-primary" name="submit" type="submit" value="Clear Review"/>

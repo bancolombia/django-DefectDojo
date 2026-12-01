@@ -17,6 +17,7 @@ from django.contrib import messages
 from django.core import serializers
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
+from django.db import transaction
 from django.db.models import QuerySet
 from django.db.models.functions import Length
 from django.db.models.query import Prefetch
@@ -37,6 +38,7 @@ from imagekit import ImageSpec
 from imagekit.processors import ResizeToFill
 
 import dojo.finding.helper as finding_helper
+from dojo.finding.retest import get_retest_flows, replace_retest_flows
 import dojo.jira_link.helper as jira_helper
 import dojo.risk_acceptance.helper as ra_helper
 import dojo.risk_acceptance.risk_pending as rp_helper
@@ -1762,15 +1764,19 @@ def request_finding_review(request, fid):
                 if push_to_jira and not finding_in_group:
                     jira_helper.add_comment(finding, new_note, force_push=True)
                 # Save the finding
-                finding.save(push_to_jira=(push_to_jira and not finding_in_group), update_fields=[
-                    "active",
-                    "verified",
-                    "is_mitigated",
-                    "under_review",
-                    "review_requested_by",
-                    "last_reviewed",
-                    "last_reviewed_by",
-                ])
+                # Save the finding and its retest flow selection
+                with transaction.atomic():
+                    finding.save(push_to_jira=(push_to_jira and not finding_in_group), update_fields=[
+                        "active",
+                        "verified",
+                        "is_mitigated",
+                        "under_review",
+                        "review_requested_by",
+                        "last_reviewed",
+                        "last_reviewed_by",
+                    ])
+
+                    replace_retest_flows(finding, flows if retest else [])
 
                 # we only push the group after saving the finding to make sure
                 # the updated data of the finding is pushed as part of the group
@@ -1898,8 +1904,10 @@ def clear_finding_review(request, fid):
             # Add the closing note
             if push_to_jira and not finding_in_group:
                 jira_helper.add_comment(finding, new_note, force_push=True)
-            # Save the finding
-            finding.save(push_to_jira=(push_to_jira and not finding_in_group))
+            # Save the finding and clear its retest flow selection
+            with transaction.atomic():
+                finding.save(push_to_jira=(push_to_jira and not finding_in_group))
+                replace_retest_flows(finding, [])
 
             # we only push the group after saving the finding to make sure
             # the updated data of the finding is pushed as part of the group
@@ -1938,7 +1946,13 @@ def clear_finding_review(request, fid):
     return render(
         request,
         "dojo/clear_finding_review.html",
-        {"finding": finding, "product_tab": product_tab, "user": user, "form": form},
+        {
+            "finding": finding,
+            "product_tab": product_tab,
+            "user": user,
+            "form": form,
+            "retest_flows": get_retest_flows(finding),
+        },
     )
 
 
