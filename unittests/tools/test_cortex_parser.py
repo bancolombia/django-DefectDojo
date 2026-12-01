@@ -8,7 +8,7 @@ class TestCortexParser(DojoTestCase):
         parser = CortexParser()
 
         self.assertEqual(
-            ["Cortex Hosts", "Cortex Serverless", "Cortex Images"],
+            ["Cortex Scan"],
             parser.get_scan_types(),
         )
 

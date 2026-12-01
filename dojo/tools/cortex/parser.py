@@ -3,7 +3,7 @@ from dojo.tools.twistlock.parser import TwistlockCSVParser
 
 class CortexParser:
     def get_scan_types(self):
-        return ["Cortex Hosts", "Cortex Serverless", "Cortex Images"]
+        return ["Cortex Scan"]
 
     def get_label_for_scan_types(self, scan_type):
         return scan_type

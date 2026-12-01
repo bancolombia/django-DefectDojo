@@ -7,9 +7,7 @@ serverless, and image findings.
 
 ### Supported scan types
 
-- Cortex Hosts
-- Cortex Serverless
-- Cortex Images
+- Cortex Scan
 
 These reports use the same CSV field structure as Prisma reports. Cortex
 custom tags are preserved on imported findings.
