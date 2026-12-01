@@ -344,6 +344,28 @@ class ImportReimportMixin:
         # no notes expected
         self.assertEqual(notes_count_before, self.db_notes_count())
 
+    def test_sonar_reimport_preserves_sla_expiration_date(self):
+        import0 = self.import_scan_with_params(self.sonarqube_file_name1, scan_type=self.scan_type_sonarqube_detailed)
+        test_id = import0["test"]
+        finding = Finding.objects.filter(
+            test_id=test_id,
+            unique_id_from_tool__isnull=False,
+        ).exclude(severity="Low").first()
+        self.assertIsNotNone(finding)
+
+        original_severity = finding.severity
+        sla_expiration_date = datetime(2099, 1, 1).date()
+        Finding.objects.filter(id=finding.id).update(
+            severity="Low",
+            sla_expiration_date=sla_expiration_date,
+        )
+
+        self.reimport_scan_with_params(test_id, self.sonarqube_file_name1, scan_type=self.scan_type_sonarqube_detailed)
+
+        finding.refresh_from_db()
+        self.assertEqual(finding.severity, original_severity)
+        self.assertEqual(finding.sla_expiration_date, sla_expiration_date)
+
     # Test re-import with unique_id_from_tool_or_hash_code algorithm
     # import veracode scan, testing:
     # - import
@@ -898,8 +920,14 @@ class ImportReimportMixin:
         endpoint_status_count_before_active = self.db_endpoint_status_count(mitigated=False)
         endpoint_status_count_before_mitigated = self.db_endpoint_status_count(mitigated=True)
 
-        with assertTestImportModelsCreated(self, reimports=1, affected_findings=2, closed=1, reactivated=1, untouched=3):
-            self.reimport_scan_with_params(test_id, self.zap_sample0_filename)
+        sprint_start_date = fake_now.date() + relativedelta(days=7)
+        with patch(
+            "dojo.importers.default_reimporter.azure_devops_sprint_sla_start_date_enabled",
+            return_value=True,
+        ), patch("dojo.importers.default_reimporter.cache") as mock_cache:
+            mock_cache.get.return_value = sprint_start_date
+            with assertTestImportModelsCreated(self, reimports=1, affected_findings=2, closed=1, reactivated=1, untouched=3):
+                self.reimport_scan_with_params(test_id, self.zap_sample0_filename)
 
         test_id = reimport1["test"]
         self.assertEqual(test_id, test_id)
@@ -915,10 +943,10 @@ class ImportReimportMixin:
         for finding in findings["results"]:
             if "Zap1" in finding["title"]:
                 self.assertTrue(finding["active"])
-                self.assertEqual(finding["sla_start_date"], fake_now.date().isoformat())
+                self.assertEqual(finding["sla_start_date"], sprint_start_date.isoformat())
                 sla_days = finding["severity"].lower()
                 sla_config = Finding.objects.get(id=finding["id"]).test.engagement.product.sla_configuration
-                sla_expiration_date = fake_now.date() + relativedelta(days=getattr(sla_config, sla_days))
+                sla_expiration_date = sprint_start_date + relativedelta(days=getattr(sla_config, sla_days))
                 self.assertEqual(finding["sla_expiration_date"], sla_expiration_date.isoformat())
             else:
                 self.assertIsNone(finding["sla_start_date"])

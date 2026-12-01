@@ -269,6 +269,21 @@ def metrics_devsecops(request: HttpRequest) -> HttpResponse:
        'user': user,
     })
 
+@user_has_role_permission(Permissions.Metrics_Panel_Dashboard)
+@dojo_ratelimit_view()
+def metrics_panel_dashboard(request: HttpRequest) -> HttpResponse:
+    page_name = _('Metrics Panel Dashboard')
+    user = request.user.id
+    cookie_csrftoken = get_token(request)
+    cookie_sessionid = request.COOKIES.get('sessionid', '')
+    base_params = f"?csrftoken={cookie_csrftoken}&sessionid={cookie_sessionid}"
+    add_breadcrumb(title=page_name, top_level=True, request=request)
+    return render(request, 'dojo/generic_view.html', {
+        'actions': page_name,
+        'url': f"{settings.MF_FRONTEND_DEFECT_DOJO_URL}/metrics/panel-metrics{base_params}",
+        'user': user})
+
+
 @user_has_role_permission(Permissions.Metrics_Panel_Admin)
 @dojo_ratelimit_view()
 def metrics_panel_admin(request: HttpRequest) -> HttpResponse:
@@ -280,7 +295,7 @@ def metrics_panel_admin(request: HttpRequest) -> HttpResponse:
     add_breadcrumb(title=page_name, top_level=True, request=request)
     return render(request, 'dojo/generic_view.html', {
         'actions': page_name,
-        'url': f"{settings.MF_FRONTEND_DEFECT_DOJO_URL}/metrics/panel-metrics{base_params}",
+        'url': f"{settings.MF_FRONTEND_DEFECT_DOJO_URL}/main{base_params}",
         'user': user})
 
 @dojo_ratelimit_view()
@@ -309,6 +324,19 @@ def ia_metrics(request: HttpRequest) -> HttpResponse:
         'url': f"{settings.MF_FRONTEND_DEFECT_DOJO_URL}/metrics/ia-recommendation{base_params}",
         'user': user})
 
+
+@dojo_ratelimit_view()
+def metrics_input_flow(request: HttpRequest) -> HttpResponse:
+    page_name = ('Metrics Input Flow')
+    user = request.user.id
+    cookie_csrftoken = get_token(request)
+    cookie_sessionid = request.COOKIES.get('sessionid', '')
+    base_params = f"?csrftoken={cookie_csrftoken}&sessionid={cookie_sessionid}"
+    add_breadcrumb(title=page_name, top_level=True, request=request)
+    return render(request, 'dojo/generic_view.html', {
+        'actions': page_name,
+        'url': f"{settings.MF_FRONTEND_DEFECT_DOJO_URL}/metrics/input-flow-dashboard{base_params}",
+        'user': user})
 
 # @cache_page(60 * 5)  # cache for 5 minutes
 # @vary_on_cookie

@@ -1721,7 +1721,7 @@ class TestImportSerializer(serializers.ModelSerializer):
         return test_import
 
 
-class RiskAcceptanceSerializer(serializers.ModelSerializer):
+class RiskAcceptanceSerializer(PermissionPayloadMixin, serializers.ModelSerializer):
     path = serializers.SerializerMethodField()
     name = serializers.CharField(required=True)
     long_term_acceptance = serializers.BooleanField(default=False)
@@ -1752,6 +1752,7 @@ class RiskAcceptanceSerializer(serializers.ModelSerializer):
     notes = serializers.PrimaryKeyRelatedField(many=True, queryset=Notes.objects.all(), required=False)
     created = serializers.DateTimeField(read_only=True)
     updated = serializers.DateTimeField(read_only=True)
+    permission_registry = Permissions.get_engagement_permissions()
 
 
     def create(self, validated_data):
@@ -3549,8 +3550,6 @@ class TransferFindingToNotesSerializer(serializers.Serializer):
     )
     notes = NoteSerializer(many=True)
 
-
-
 class TransferFindingFindingsUpdateSerializer(serializers.Serializer):
     engagement_id = serializers.IntegerField(required=False)
     findings = serializers.DictField(child=TransferFindingFindingsDetailSerializer())
@@ -3571,47 +3570,57 @@ class AnnouncementSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(msg)
             raise
 
+class ComponentFilterSerializer(serializers.Serializer):
+    product_id = serializers.IntegerField(min_value=1, required=False)
+    engagement_id = serializers.IntegerField(min_value=1, required=False)
+
+
 class ComponentSerializer(serializers.ModelSerializer):
-    engagement_id = serializers.IntegerField()
+    engagement_id = serializers.PrimaryKeyRelatedField(
+        source="engagement", queryset=Engagement.objects.all(),
+    )
+    engagement_name = serializers.CharField(source="engagement.name", read_only=True, allow_null=True)
+    product_id = serializers.IntegerField(source="engagement.product_id", read_only=True)
+    product_name = serializers.CharField(source="engagement.product.name", read_only=True)
+    product_type_name = serializers.CharField(source="engagement.product.prod_type.name", read_only=True)
 
     class Meta:
         model = Component
-        fields = ['id', 'name', 'version', 'date', 'engagement_id']
+        fields = [
+            'id', 'name', 'version', 'date', 'engagement_id',
+            'engagement_name', 'product_id', 'product_name', 'product_type_name',
+        ]
 
     def validate(self, data):
-        name = data.get("name")
-        version = data.get("version")
-        engagement_id = data.get("engagement_id")
+        instance = self.instance
+        engagement = data.get("engagement", instance.engagement if instance else None)
+        name = data.get("name", instance.name if instance else "")
+        version = data.get("version", instance.version if instance else "")
 
-        if Component.objects.filter(name=name, version=version, engagement_id=engagement_id).exists():
-            raise ValidationError({
+        if (
+            instance and engagement != instance.engagement
+            and not user_has_permission(self.context["request"].user, engagement, Permissions.Component_Add)
+        ):
+            raise PermissionDenied
+
+        duplicates = Component.objects.filter(name=name, version=version, engagement=engagement)
+        if instance:
+            duplicates = duplicates.exclude(pk=instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError({
                 "detail": _("A component with this name, version, and engagement_id already exists.")
             })
 
         return data
 
     def create(self, validated_data):
-        engagement_id = validated_data.pop("engagement_id")
-        engagement = Engagement.objects.get(id=engagement_id)
         try:
-            component = Component.objects.create(engagement=engagement, **validated_data)
+            component = super().create(validated_data)
         except IntegrityError:
             raise serializers.ValidationError(
                 "A component with this name, version, and engagement_id already exists."
             )
         return component
-
-    def update(self, instance, validated_data):
-        engagement_id = validated_data.pop('engagement_id', None)
-        if engagement_id:
-            instance.engagement = Engagement.objects.get(id=engagement_id)
-        
-        instance.name = validated_data.get('name', instance.name)
-        instance.version = validated_data.get('version', instance.version)
-        instance.save()
-        
-        return instance
-
 
 class NotificationWebhooksSerializer(serializers.ModelSerializer):
     class Meta:

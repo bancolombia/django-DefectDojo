@@ -570,6 +570,13 @@
                                                         {% trans "Engineer Metrics" %}
                                                     </a>
                                                 </li> -->
+                                                {% if "Metrics_Panel_Dashboard"|has_role_permission %}
+                                                    <li>
+                                                        <a rel="noopener noreferrer" href="{% url 'metrics_panel_dashboard' %}">
+                                                            {% trans "Metrics Panel Dashboard" %}
+                                                        </a>
+                                                    </li>
+                                                {% endif %}
                                                  <li>
                                                     <a rel="noopener noreferrer" href="{% url 'metrics_panel_tenable' %}">
                                                         {% trans "Metrics Panel Tenable" %}
@@ -593,6 +600,13 @@
                                                     <li>
                                                         <a rel="noopener noreferrer" href="{% url 'metrics_devsecops' %}">
                                                             {% trans "Metrics DevSecOps" %}
+                                                        </a>
+                                                    </li>
+                                                {% endif %}
+                                                {% if "Metrics_Input_Flow"|has_global_permission %}
+                                                    <li>
+                                                        <a rel="noopener noreferrer" href="{% url 'metrics_input_flow' %}">
+                                                            {% trans "Metrics Input Flow" %}
                                                         </a>
                                                     </li>
                                                 {% endif %}

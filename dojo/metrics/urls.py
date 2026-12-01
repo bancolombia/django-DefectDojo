@@ -32,4 +32,9 @@ urlpatterns = [
         name="metrics_panel_tenable"),
     re_path(r'^metrics/ia$', views.ia_metrics,
         name="ia_metrics"),
+    re_path(r'^metrics/input-flow$', views.metrics_input_flow,
+            name="metrics_input_flow"),
+    re_path(r'^metrics/panel_dashboard$', views.metrics_panel_dashboard,
+            name="metrics_panel_dashboard"),
+            
 ]
