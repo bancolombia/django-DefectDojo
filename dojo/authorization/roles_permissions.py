@@ -837,7 +837,6 @@ def get_roles_with_permissions():
             Permissions.Credential_View,
             Permissions.Risk_Acceptance,
             Permissions.Risk_Acceptance_Add,
-            Permissions.Risk_Acceptance_Bulk,
             Permissions.Transfer_Finding_Add,
             Permissions.Transfer_Finding_View,
             Permissions.Transfer_Finding_Finding_View,
