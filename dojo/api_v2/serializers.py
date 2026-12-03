@@ -2122,6 +2122,17 @@ class FindingBasicSerializer(serializers.ModelSerializer):
         self.process_risk_acceptance(data)
 
         return data
+    
+    def validate_severity(self, value: str) -> str:
+    if value not in SEVERITIES:
+        msg = f"Severity must be one of the following: {SEVERITIES}"
+        raise serializers.ValidationError(msg)
+    return value
+
+    def build_relational_field(self, field_name, relation_info):
+        if field_name == "notes":
+            return NoteSerializer, {"many": True, "read_only": True}
+        return super().build_relational_field(field_name, relation_info)
 
     @extend_schema_field(BurpRawRequestResponseSerializer)
     def get_request_response(self, obj):
