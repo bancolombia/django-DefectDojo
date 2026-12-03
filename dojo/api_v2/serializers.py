@@ -1971,6 +1971,12 @@ def validate_input_flows_engagement(flows, test):
 class FindingBasicSerializer(serializers.ModelSerializer):
     tags = TagListSerializerField(required=False)
     request_response = serializers.SerializerMethodField()
+    accepted_risks = RiskAcceptanceSerializer(
+        many=True, read_only=True, source="risk_acceptance_set",
+    )
+    transfer_finding = TransferFindingBasicSerializer(
+        read_only=True,
+    )
     push_to_jira = serializers.BooleanField(default=False)
     age = serializers.IntegerField(read_only=True)
     sla_days_remaining = serializers.IntegerField(read_only=True, allow_null=True)
@@ -1999,11 +2005,12 @@ class FindingBasicSerializer(serializers.ModelSerializer):
         exclude = (
             "cve",
             "inherited_tags",
-            "notes",
-            "files",
-            "input_flows"
         )
     
+    @extend_schema_field(serializers.ListField())
+    def get_permissions(self, obj):
+        return authorization_helper.get_permissions(obj)
+
     @extend_schema_field(serializers.DateTimeField())
     def get_jira_creation(self, obj):
         return jira_helper.get_jira_creation(obj)
@@ -2115,7 +2122,7 @@ class FindingBasicSerializer(serializers.ModelSerializer):
         self.process_risk_acceptance(data)
 
         return data
-
+    
     def validate_severity(self, value: str) -> str:
         if value not in SEVERITIES:
             msg = f"Severity must be one of the following: {SEVERITIES}"
