@@ -920,7 +920,7 @@ class FindingViewSet(
     def get_serializer_class(self):
         if self.request and self.request.method == "POST":
             return serializers.FindingCreateSerializer
-        if self.action == "retrieve" or self.request.method in ["PATCH", "PUT"]:
+        if self.action == "retrieve":
             return serializers.FindingSerializer
         return serializers.FindingBasicSerializer
 
