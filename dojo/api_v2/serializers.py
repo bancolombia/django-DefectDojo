@@ -1150,7 +1150,8 @@ class PermissionPayloadMixin:
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
-        representation["permissions"] = self.get_permission_payload(instance)
+        if instance:
+            representation["permissions"] = self.get_permission_payload(instance)
         return representation
 
 
@@ -1967,8 +1968,184 @@ def validate_input_flows_engagement(flows, test):
         msg = f"Input flows {invalid_ids} do not belong to the engagement of this finding."
         raise serializers.ValidationError({"input_flows_ids": msg})
 
+class FindingBasicSerializer(serializers.ModelSerializer):
+    tags = TagListSerializerField(required=False)
+    request_response = serializers.SerializerMethodField()
+    push_to_jira = serializers.BooleanField(default=False)
+    age = serializers.IntegerField(read_only=True)
+    sla_days_remaining = serializers.IntegerField(read_only=True, allow_null=True)
+    finding_meta = FindingMetaSerializer(read_only=True, many=True)
+    related_fields = serializers.SerializerMethodField(allow_null=True)
+    # for backwards compatibility
+    jira_creation = serializers.SerializerMethodField(read_only=True, allow_null=True)
+    jira_change = serializers.SerializerMethodField(read_only=True, allow_null=True)
+    display_status = serializers.SerializerMethodField()
+    finding_groups = FindingGroupSerializer(
+        source="finding_group_set", many=True, read_only=True,
+    )
+    vulnerability_ids = VulnerabilityIdSerializer(
+        source="vulnerability_id_set", many=True, required=False,
+    )
+    reporter = serializers.PrimaryKeyRelatedField(
+        required=False, queryset=User.objects.all(),
+    )
+    priority_classification = serializers.CharField(read_only=True)
+    get_file_path_with_raw_link = serializers.CharField(read_only=True)
+    input_flows = InputFlowBasicSerializer(source="Input_flows", many=True, read_only=True)
+    input_flows_ids = AuthorizedInputFlowField(source="Input_flows", many=True, write_only=True, required=False)
+    sla_period = serializers.IntegerField(read_only=True, allow_null=True)
+    class Meta:
+        model = Finding
+        exclude = (
+            "cve",
+            "inherited_tags",
+            "notes",
+            "files",
+            "input_flows"
+        )
+    
+    @extend_schema_field(serializers.DateTimeField())
+    def get_jira_creation(self, obj):
+        return jira_helper.get_jira_creation(obj)
 
-class FindingSerializer(serializers.ModelSerializer):
+    @extend_schema_field(serializers.DateTimeField())
+    def get_jira_change(self, obj):
+        return jira_helper.get_jira_change(obj)
+
+    @extend_schema_field(FindingRelatedFieldsSerializer)
+    def get_related_fields(self, obj):
+        request = self.context.get("request", None)
+        if request is None:
+            return None
+
+        query_params = request.query_params
+        if query_params.get("related_fields", "false") == "true":
+            return FindingRelatedFieldsSerializer(
+                required=False,
+            ).to_representation(obj)
+        return None
+
+    def get_display_status(self, obj) -> str:
+        return obj.status()
+
+    def process_risk_acceptance(self, data):
+        is_risk_accepted = data.get("risk_accepted")
+        # Do not take any action if the `risk_accepted` was not passed
+        if not isinstance(is_risk_accepted, bool):
+            return
+        # Determine how to proceed based on the value of `risk_accepted`
+        if is_risk_accepted and not self.instance.risk_accepted and self.instance.test.engagement.product.enable_simple_risk_acceptance and not data.get("active", False):
+            ra_helper.simple_risk_accept(self.context["request"].user, self.instance)
+        elif not is_risk_accepted and self.instance.risk_accepted:  # turning off risk_accepted
+            ra_helper.risk_unaccept(self.context["request"].user, self.instance)
+
+    # Overriding this to push add Push to JIRA functionality
+    def update(self, instance, validated_data):
+        # push_all_issues already checked in api views.py
+        push_to_jira = validated_data.pop("push_to_jira")
+
+        # Save vulnerability ids and pop them
+        parsed_vulnerability_ids = []
+        if (vulnerability_ids := validated_data.pop("vulnerability_id_set", None)):
+            logger.debug("VULNERABILITY_ID_SET: %s", vulnerability_ids)
+            parsed_vulnerability_ids.extend(vulnerability_id["vulnerability_id"] for vulnerability_id in vulnerability_ids)
+            logger.debug("SETTING CVE FROM VULNERABILITY_ID_SET: %s", parsed_vulnerability_ids[0])
+            validated_data["cve"] = parsed_vulnerability_ids[0]
+
+        # Save the reporter on the finding
+        if reporter_id := validated_data.get("reporter"):
+            instance.reporter = reporter_id
+
+        input_flows = validated_data.pop("Input_flows", None)
+
+        instance = super().update(
+            instance, validated_data,
+        )
+
+        if input_flows is not None:
+            instance.Input_flows.set(input_flows)
+
+        if parsed_vulnerability_ids:
+            save_vulnerability_ids(instance, parsed_vulnerability_ids)
+
+        if push_to_jira:
+            jira_helper.push_to_jira(instance)
+
+        return instance
+
+    def validate(self, data):
+        if self.context["request"].method == "PATCH":
+            is_active = data.get("active", self.instance.active)
+            is_verified = data.get("verified", self.instance.verified)
+            is_duplicate = data.get("duplicate", self.instance.duplicate)
+            is_false_p = data.get("false_p", self.instance.false_p)
+            is_risk_accepted = data.get(
+                "risk_accepted", self.instance.risk_accepted,
+            )
+        else:
+            is_active = data.get("active", True)
+            is_verified = data.get("verified", False)
+            is_duplicate = data.get("duplicate", False)
+            is_false_p = data.get("false_p", False)
+            is_risk_accepted = data.get("risk_accepted", False)
+
+        if "Input_flows" in data:
+            validate_input_flows_engagement(data["Input_flows"], data.get("test", self.instance.test))
+
+        if (is_active or is_verified) and is_duplicate:
+            msg = "Duplicate findings cannot be verified or active"
+            raise serializers.ValidationError(msg)
+        if is_false_p and is_verified:
+            msg = "False positive findings cannot be verified."
+            raise serializers.ValidationError(msg)
+
+        if is_risk_accepted and not self.instance.risk_accepted:
+            if (
+                not self.instance.test.engagement.product.enable_simple_risk_acceptance
+            ):
+                msg = "Simple risk acceptance is disabled for this product, use the UI to accept this finding."
+                raise serializers.ValidationError(msg)
+
+        if is_active and is_risk_accepted:
+            msg = "Active findings cannot be risk accepted."
+            raise serializers.ValidationError(msg)
+
+        # assuming we made it past the validations,call risk acceptance properly to make sure notes, etc get created
+        # doing it here instead of in update because update doesn't know if the value changed
+        self.process_risk_acceptance(data)
+
+        return data
+
+    def validate_severity(self, value: str) -> str:
+        if value not in SEVERITIES:
+            msg = f"Severity must be one of the following: {SEVERITIES}"
+            raise serializers.ValidationError(msg)
+        return value
+
+    def build_relational_field(self, field_name, relation_info):
+        if field_name == "notes":
+            return NoteSerializer, {"many": True, "read_only": True}
+        return super().build_relational_field(field_name, relation_info)
+
+    @extend_schema_field(BurpRawRequestResponseSerializer)
+    def get_request_response(self, obj):
+        # Not necessarily Burp scan specific - these are just any request/response pairs
+        burp_req_resp = obj.burprawrequestresponse_set.all()
+        var = settings.MAX_REQRESP_FROM_API
+        if var > -1:
+            burp_req_resp = burp_req_resp[:var]
+        burp_list = []
+        for burp in burp_req_resp:
+            request = burp.get_request()
+            response = burp.get_response()
+            burp_list.append({"request": request, "response": response})
+        serialized_burps = BurpRawRequestResponseSerializer(
+            {"req_resp": burp_list},
+        )
+        return serialized_burps.data
+
+
+class FindingSerializer(PermissionPayloadMixin, serializers.ModelSerializer):
     tags = TagListSerializerField(required=False)
     request_response = serializers.SerializerMethodField()
     accepted_risks = RiskAcceptanceSerializer(
@@ -1995,12 +2172,13 @@ class FindingSerializer(serializers.ModelSerializer):
     reporter = serializers.PrimaryKeyRelatedField(
         required=False, queryset=User.objects.all(),
     )
-    permissions = serializers.SerializerMethodField(read_only=True, allow_null=True)
+    # permissions = serializers.SerializerMethodField(read_only=True, allow_null=True)
     priority_classification = serializers.CharField(read_only=True)
     get_file_path_with_raw_link = serializers.CharField(read_only=True)
     input_flows = InputFlowBasicSerializer(source="Input_flows", many=True, read_only=True)
     input_flows_ids = AuthorizedInputFlowField(source="Input_flows", many=True, write_only=True, required=False)
     sla_period = serializers.IntegerField(read_only=True, allow_null=True)
+    permission_registry = Permissions.get_finding_permissions()
     class Meta:
         model = Finding
         exclude = (
