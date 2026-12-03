@@ -2124,10 +2124,10 @@ class FindingBasicSerializer(serializers.ModelSerializer):
         return data
     
     def validate_severity(self, value: str) -> str:
-    if value not in SEVERITIES:
-        msg = f"Severity must be one of the following: {SEVERITIES}"
-        raise serializers.ValidationError(msg)
-    return value
+        if value not in SEVERITIES:
+            msg = f"Severity must be one of the following: {SEVERITIES}"
+            raise serializers.ValidationError(msg)
+        return value
 
     def build_relational_field(self, field_name, relation_info):
         if field_name == "notes":
