@@ -269,20 +269,6 @@ def metrics_devsecops(request: HttpRequest) -> HttpResponse:
        'user': user,
     })
 
-@user_has_role_permission(Permissions.Metrics_Panel_Dashboard)
-@dojo_ratelimit_view()
-def metrics_panel_dashboard(request: HttpRequest) -> HttpResponse:
-    page_name = _('Metrics Panel Dashboard')
-    user = request.user.id
-    cookie_csrftoken = get_token(request)
-    cookie_sessionid = request.COOKIES.get('sessionid', '')
-    base_params = f"?csrftoken={cookie_csrftoken}&sessionid={cookie_sessionid}"
-    add_breadcrumb(title=page_name, top_level=True, request=request)
-    return render(request, 'dojo/generic_view.html', {
-        'actions': page_name,
-        'url': f"{settings.MF_FRONTEND_DEFECT_DOJO_URL}/metrics/panel{base_params}",
-        'user': user})
-
 
 @user_has_role_permission(Permissions.Metrics_Panel_Admin)
 @dojo_ratelimit_view()

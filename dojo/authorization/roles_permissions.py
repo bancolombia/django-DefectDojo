@@ -159,7 +159,6 @@ class Permissions(IntEnum):
     Metrics_Scan_Cycle = 2711  
     Ia_Metrics = 2712
     Metrics_Input_Flow = 2713
-    Metrics_Panel_Dashboard = 2714
 
     Transfer_Finding_View = 2801
     Transfer_Finding_Edit = 2802
@@ -469,7 +468,6 @@ def get_roles_with_permissions():
             Permissions.Product_Tracking_Files_View,
             Permissions.Credential_View,
             Permissions.Metrics_Panel_Admin,
-            Permissions.Metrics_Panel_Dashboard,
             Permissions.Ia_Metrics,
             Permissions.Metrics_Scan_Cycle,
             Permissions.Finding_Add_Recommendation,
@@ -659,7 +657,6 @@ def get_roles_with_permissions():
             Permissions.Credential_Delete,
             Permissions.Metrics_DevSecOps,
             Permissions.Metrics_Panel_Admin,
-            Permissions.Metrics_Panel_Dashboard,
             Permissions.Ia_Metrics,
             Permissions.Metrics_Input_Flow,
             Permissions.Metrics_Scan_Cycle,
@@ -897,7 +894,6 @@ def get_roles_with_permissions():
             Permissions.Transfer_Finding_Finding_Accept,
             Permissions.Transfer_Finding_Finding_Reject,
             Permissions.Metrics_Panel_Admin,
-            Permissions.Metrics_Panel_Dashboard,
             Permissions.Ia_Metrics,
             Permissions.Metrics_Input_Flow,
             Permissions.Metrics_Scan_Cycle,
@@ -939,7 +935,6 @@ def get_roles_with_permissions():
             Permissions.Risk_Acceptance_Refresh_Permission_key,
             Permissions.Finding_Code_Review,
             Permissions.Metrics_Panel_Admin,
-            Permissions.Metrics_Panel_Dashboard,
             Permissions.Ia_Metrics,
             Permissions.Metrics_Scan_Cycle,
             Permissions.Metrics_Input_Flow,
@@ -985,7 +980,6 @@ def get_roles_with_permissions():
             Permissions.Risk_Acceptance_Expire_Date_Edit,
             Permissions.Risk_Acceptance_Bulk,
             Permissions.Metrics_Panel_Admin,
-            Permissions.Metrics_Panel_Dashboard,
             Permissions.Ia_Metrics,
             Permissions.Metrics_Scan_Cycle,
             Permissions.Metrics_Input_Flow,
