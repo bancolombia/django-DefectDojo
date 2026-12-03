@@ -917,7 +917,14 @@ class FindingViewSet(
         permissions.UserHasFindingPermission,
     )
 
-    def get_serializer(self, *args, **kwargs):
+    def get_serializer_class(self):
+        if self.request and self.request.method == "POST":
+            return serializers.FindingCreateSerializer
+        if self.action == "retrieve":
+            return serializers.FindingSerializer
+        return serializers.FindingBasicSerializer
+
+    def get_serializer(self, *args, **kwargs): 
         fields = self.request.query_params.get("fields")
         serializer_class = self.get_serializer_class()
         if fields:
@@ -1021,11 +1028,6 @@ class FindingViewSet(
         if settings.ENABLE_FILTER_FOR_TAG_RED_TEAM:
             findings = exclude_test_or_finding_with_tag(findings)
         return findings.distinct()
-
-    def get_serializer_class(self):
-        if self.request and self.request.method == "POST":
-            return serializers.FindingCreateSerializer
-        return serializers.FindingSerializer
 
     @extend_schema(
         methods=["POST"],
@@ -2149,11 +2151,6 @@ class ProductViewSet(
         IsAuthenticated,
         permissions.UserHasProductPermission,
     )
-
-    def get_serializer_class(self):
-        if self.action == "retrieve":
-            return serializers.ProductSerializer
-        return serializers.ProductBasicSerializer
 
     def get_queryset(self):
         return get_authorized_products(Permissions.Product_View).distinct()
