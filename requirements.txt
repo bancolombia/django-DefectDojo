@@ -93,7 +93,7 @@ JSON-log-formatter==1.2.1
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 kombu==5.7.0
-lxml==6.2.0
+lxml==6.2.1
 Markdown==3.11.4
 msrest==0.7.1
 multidict==7.2.1
