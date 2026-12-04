@@ -18,6 +18,7 @@ from dojo.utils import calculate_grade, sla_compute_and_notify
 from dojo.validators import resolve_persisted_tags
 from dojo.azure_devops_helper import AzureDevOpsSprintHelper
 from dojo.finding.prisma_images_identity import PrismaIdentityMigrationType, run_bulk_migration
+from dojo.finding.prisma_images_tappcode import run_tappcode_migration
 
 logger = get_task_logger(__name__)
 deduplicationLogger = logging.getLogger("dojo.specific-loggers.deduplication")
@@ -234,6 +235,12 @@ def bulk_migrate_prisma_ids_task(user_id, dry_run, after_engagement_id=0, batch_
     user = User.objects.get(pk=user_id)
     return run_bulk_migration(user, dry_run, after_engagement_id=after_engagement_id,
                               batch_size=batch_size, engagement_ids=engagement_ids, migration_type=migration_type)
+
+
+@app.task
+def migrate_prisma_tappcode_engagements_task(user_id, engagement_names, dry_run):
+    user = User.objects.get(pk=user_id)
+    return run_tappcode_migration(user, engagement_names, dry_run)
 
 
 def _get_prisma_scope_tag(finding: Finding) -> str | None:
