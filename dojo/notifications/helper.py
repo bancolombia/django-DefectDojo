@@ -138,6 +138,8 @@ class NotificationManagerHelpers:
         kwargs: dict,
     ) -> str:
         template = f"notifications/{notification_type}/{event.replace('/', '')}.tpl"
+        if event == "review_requested" and notification_type == "mail" and kwargs.get("retest"):
+            template = "notifications/mail/retest_requested.tpl"
         kwargs.update({"user": user})
         notification_message = None
 
@@ -394,7 +396,7 @@ class EmailNotificationManger(NotificationManagerHelpers):
                     email=address,
                     email_from_address=f"{self.system_settings.team_name} <{self.system_settings.email_from}>",
                     html_contect=self._create_notification_message(event, user, "mail", kwargs),
-                    template_name=event,
+                    template_name="retest_requested" if event == "review_requested" and kwargs.get("retest") else event,
                     subject=kwargs.get("subject", event),
                     text=event,
                     attachment=kwargs.get("attachment_data", None),

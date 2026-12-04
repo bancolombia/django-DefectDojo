@@ -17,6 +17,7 @@ from django.contrib import messages
 from django.core import serializers
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
+from django.db import transaction
 from django.db.models import QuerySet
 from django.db.models.functions import Length
 from django.db.models.query import Prefetch
@@ -37,6 +38,7 @@ from imagekit import ImageSpec
 from imagekit.processors import ResizeToFill
 
 import dojo.finding.helper as finding_helper
+from dojo.finding.retest import get_retest_flows, replace_retest_flows
 import dojo.jira_link.helper as jira_helper
 import dojo.risk_acceptance.helper as ra_helper
 import dojo.risk_acceptance.risk_pending as rp_helper
@@ -1685,7 +1687,16 @@ def request_finding_review(request, fid):
     if request.method == "POST":
         form = ReviewFindingForm(request.POST, request.FILES, finding=finding, user=user)
 
+        # Preserve authorization and engagement restrictions during POST validation.
+        form.fields["findings_review"].queryset = (
+            form.fields["findings_review"].queryset & finding_choices
+        )
+
         if form.is_valid():
+            retest = form.cleaned_data.get("retest", False)
+            retest_description = form.cleaned_data.get("retest_description", "")
+            flows = form.cleaned_data.get("flows")
+            hackers = form.cleaned_data.get("hackers")
             now = timezone.now()
             new_note = Notes()
             new_note.entry = "Review Request: " + form.cleaned_data["entry"]
@@ -1713,7 +1724,7 @@ def request_finding_review(request, fid):
             logger.debug(f"Asking {reviewers_string} for review")
             finding_ids = [f.id for f in findings]
             role, tag_name = finding_helper.get_group_reviewers_for_finding(findings[0])
-            groups = ["Reviewers_" + role, "Reviewers_" + tag_name]
+            groups = [f"Reviewers_{value}" for value in (role, tag_name) if value]
             grops_validation = GeneralSettings.get_value("GROUPS_SECURITY_PEER_REVIEW", ["Reviewers_Maintainer"])
             if set(groups) & set(grops_validation):
                 create_azure_work_item_task.apply_async(args=(
@@ -1753,15 +1764,19 @@ def request_finding_review(request, fid):
                 if push_to_jira and not finding_in_group:
                     jira_helper.add_comment(finding, new_note, force_push=True)
                 # Save the finding
-                finding.save(push_to_jira=(push_to_jira and not finding_in_group), update_fields=[
-                    "active",
-                    "verified",
-                    "is_mitigated",
-                    "under_review",
-                    "review_requested_by",
-                    "last_reviewed",
-                    "last_reviewed_by",
-                ])
+                # Save the finding and its retest flow selection
+                with transaction.atomic():
+                    finding.save(push_to_jira=(push_to_jira and not finding_in_group), update_fields=[
+                        "active",
+                        "verified",
+                        "is_mitigated",
+                        "under_review",
+                        "review_requested_by",
+                        "last_reviewed",
+                        "last_reviewed_by",
+                    ])
+
+                    replace_retest_flows(finding, flows if retest else [])
 
                 # we only push the group after saving the finding to make sure
                 # the updated data of the finding is pushed as part of the group
@@ -1781,6 +1796,30 @@ def request_finding_review(request, fid):
                     description=f'User {user.get_full_name()}({user.id}) has requested that user(s) {reviewers_string} review the finding "{finding.title}" for accuracy:\n\n{new_note}',
                     icon="check",
                     url=reverse("view_finding", args=(finding.id,)),
+                )
+
+            if retest:
+                create_azure_work_item_task.apply_async(
+                    args=(
+                        f"Request Retest {fid}",
+                        retest_description,
+                        user.username,
+                        None,
+                        finding_ids,
+                    ),
+                    kwargs={"retest": True},
+                )
+
+                create_notification(
+                    event="review_requested",
+                    title="Retest requested",
+                    subject="Retest Requested",
+                    requested_by=user,
+                    hackers=hackers,
+                    recipients=[hacker.username for hacker in hackers],
+                    description="A retest has been requested.",
+                    icon="check",
+                    retest=True,
                 )
 
             messages.add_message(
@@ -1865,8 +1904,10 @@ def clear_finding_review(request, fid):
             # Add the closing note
             if push_to_jira and not finding_in_group:
                 jira_helper.add_comment(finding, new_note, force_push=True)
-            # Save the finding
-            finding.save(push_to_jira=(push_to_jira and not finding_in_group))
+            # Save the finding and clear its retest flow selection
+            with transaction.atomic():
+                finding.save(push_to_jira=(push_to_jira and not finding_in_group))
+                replace_retest_flows(finding, [])
 
             # we only push the group after saving the finding to make sure
             # the updated data of the finding is pushed as part of the group
@@ -1905,7 +1946,13 @@ def clear_finding_review(request, fid):
     return render(
         request,
         "dojo/clear_finding_review.html",
-        {"finding": finding, "product_tab": product_tab, "user": user, "form": form},
+        {
+            "finding": finding,
+            "product_tab": product_tab,
+            "user": user,
+            "form": form,
+            "retest_flows": get_retest_flows(finding),
+        },
     )
 
 
