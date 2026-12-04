@@ -68,7 +68,7 @@ class EngineImageClient:
             raise EngineLookupError("Invalid images list from Search Engine.")
         return sorted(set(images))
 
-    def get_deployments(self, images):
+    def get_deployment_rows(self, images):
         deployments = {}
         for offset in range(0, len(images), 500):
             batch = images[offset:offset + 500]
@@ -81,8 +81,21 @@ class EngineImageClient:
                 deployment, container = row.get("deployment") or "", row.get("containerName") or ""
                 if not isinstance(deployment, str) or not isinstance(container, str):
                     raise EngineLookupError("Invalid deployment or container name.")
-                deployments.setdefault(row["image"], []).append((deployment, container))
+                tappcode, namespace = row.get("tappcode") or "", row.get("namespace") or ""
+                deployments.setdefault(row["image"], []).append({
+                    "deployment": deployment, "containerName": container,
+                    "tappcode": tappcode.strip() if isinstance(tappcode, str) else "",
+                    "namespace": namespace.strip() if isinstance(namespace, str) else "",
+                })
         return deployments
+
+    def get_deployments(self, images):
+        return {image: [(row["deployment"], row["containerName"]) for row in rows]
+                for image, rows in self.get_deployment_rows(images).items()}
+
+    def get_tappcode_deployments(self, images):
+        return {image: [(row["deployment"], row["containerName"], row["tappcode"], row["namespace"]) for row in rows]
+                for image, rows in self.get_deployment_rows(images).items()}
 
 
 def description_fields(document):
