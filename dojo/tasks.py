@@ -5,7 +5,9 @@ from auditlog.models import LogEntry
 from celery.utils.log import get_task_logger
 from dateutil.relativedelta import relativedelta
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
+from django.db import transaction
 from django.db.models import Count, Prefetch, Q
 from django.urls import reverse
 from django.utils import timezone
@@ -241,6 +243,59 @@ def bulk_migrate_prisma_ids_task(user_id, dry_run, after_engagement_id=0, batch_
 def migrate_prisma_tappcode_engagements_task(user_id, engagement_names, dry_run):
     user = User.objects.get(pk=user_id)
     return run_tappcode_migration(user, engagement_names, dry_run)
+
+
+@app.task
+def migrate_prisma_finding_tags_task(user_id, new_tag, dry_run, engagement_ids=None):
+    from dojo.finding.serializer import PrismaFindingTagMigrationSerializer
+
+    user = User.objects.get(pk=user_id)
+    if not user.is_active or not user.is_superuser:
+        message = "Only active superusers can migrate Prisma finding tags."
+        raise PermissionDenied(message)
+    data = {"new_tag": new_tag, "dry_run": dry_run}
+    if engagement_ids is not None:
+        data["engagement_ids"] = engagement_ids
+    payload = PrismaFindingTagMigrationSerializer(data=data)
+    payload.is_valid(raise_exception=True)
+    new_tag = payload.validated_data["new_tag"]
+    dry_run = payload.validated_data["dry_run"]
+    engagement_ids = payload.validated_data.get("engagement_ids")
+    eligible = Finding.objects.filter(active=True, tags__name="prisma")
+    if engagement_ids:
+        eligible = eligible.filter(test__engagement_id__in=engagement_ids)
+    result = {"matched": eligible.count(), "would_update": 0, "updated": 0}
+    logger.info("Prisma finding tag migration started user=%s new_tag=%s dry_run=%s matched=%s engagement_ids=%s",
+                user.pk, new_tag, dry_run, result["matched"], engagement_ids)
+    if dry_run:
+        result["would_update"] = result["matched"]
+        logger.info("Prisma finding tag migration dry run finished user=%s new_tag=%s totals=%s",
+                    user.pk, new_tag, result)
+        return result
+    cursor = 0
+    while True:
+        ids = list(eligible.filter(pk__gt=cursor).order_by("pk").values_list("pk", flat=True)[:500])
+        if not ids:
+            break
+        for finding_id in ids:
+            with transaction.atomic():
+                finding = eligible.select_for_update(of=("self",)).filter(pk=finding_id).first()
+                if finding is None:
+                    continue
+                finding.tags.add(*resolve_persisted_tags(finding.tags, [new_tag]))
+                finding.tags.remove("prisma")
+                if finding.tags.filter(name="prisma").exists():
+                    logger.error("Prisma finding tag migration blocked by tag inheritance finding_id=%s", finding_id)
+                    message = (f"Cannot remove inherited prisma tag from finding {finding_id}. "
+                               "Update the parent product tags before retrying.")
+                    raise ValueError(message)
+                result["updated"] += 1
+        cursor = ids[-1]
+        logger.info("Prisma finding tag migration progress user=%s updated=%s last_finding_id=%s",
+                    user.pk, result["updated"], cursor)
+    result["would_update"] = result["updated"]
+    logger.info("Prisma finding tag migration finished user=%s new_tag=%s totals=%s", user.pk, new_tag, result)
+    return result
 
 
 def _get_prisma_scope_tag(finding: Finding) -> str | None:

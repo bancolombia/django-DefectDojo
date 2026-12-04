@@ -1,12 +1,155 @@
 import logging
 import random
+from unittest.mock import patch
 
-from dojo.models import Finding, Product, Test
+from django.core.exceptions import PermissionDenied
+from django.urls import reverse
+from rest_framework.test import APIClient, APITestCase
+
+from dojo.models import Finding, Product, Test, User
 from dojo.product.helpers import propagate_tags_on_product_sync
+from dojo.tasks import migrate_prisma_finding_tags_task
+from dojo.validators import resolve_persisted_tags
 
 from .dojo_test_case import DojoAPITestCase, get_unit_tests_scans_path
 
 logger = logging.getLogger(__name__)
+
+
+class PrismaFindingTagMigrationTests(APITestCase):
+    fixtures = ["dojo_testdata.json"]
+
+    def setUp(self):
+        self.admin = User.objects.get(username="admin")
+        self.client.force_authenticate(self.admin)
+        self.url = reverse("finding-bulk-replace-prisma-tag")
+        Finding.objects.update(active=False)
+        self.finding, self.inactive, self.unrelated = list(Finding.objects.order_by("pk")[:3])
+        for finding, tags in (
+            (self.finding, ["prisma", "images", "keep"]),
+            (self.inactive, ["prisma", "hosts"]),
+            (self.unrelated, ["prisma-cloud", "keep"]),
+        ):
+            finding.tags.set(resolve_persisted_tags(finding.tags, tags), clear=True)
+        Finding.objects.filter(pk__in=[self.finding.pk, self.unrelated.pk]).update(active=True)
+
+    @patch("dojo.api_v2.views.migrate_prisma_finding_tags_task.apply_async")
+    def test_endpoint_queues_normalized_tag_and_defaults_to_dry_run(self, enqueue):
+        enqueue.return_value.id = "tag-migration"
+        response = self.client.post(self.url, {"new_tag": " Cortex "}, format="json")
+        self.assertEqual(202, response.status_code, response.data)
+        self.assertEqual("tag-migration", response.data["task_id"])
+        self.assertTrue(response.data["dry_run"])
+        self.assertEqual("cortex", response.data["new_tag"])
+        enqueue.assert_called_once_with(args=(self.admin.pk, "cortex", True, None))
+        enqueue.reset_mock()
+        response = self.client.post(self.url, {"new_tag": "cortex", "dry_run": False}, format="json")
+        self.assertEqual(202, response.status_code, response.data)
+        self.assertFalse(response.data["dry_run"])
+        enqueue.assert_called_once_with(args=(self.admin.pk, "cortex", False, None))
+
+    @patch("dojo.api_v2.views.migrate_prisma_finding_tags_task.apply_async")
+    def test_endpoint_passes_optional_engagement_ids_and_rejects_invalid_values(self, enqueue):
+        enqueue.return_value.id = "tag-migration"
+        for ids in ([self.finding.test.engagement_id], []):
+            with self.subTest(ids=ids):
+                enqueue.reset_mock()
+                response = self.client.post(self.url, {"new_tag": "cortex", "engagement_ids": ids}, format="json")
+                self.assertEqual(202, response.status_code, response.data)
+                enqueue.assert_called_once_with(args=(self.admin.pk, "cortex", True, ids))
+        enqueue.reset_mock()
+        for ids in ([0], [-1], ["invalid"], "all", None):
+            with self.subTest(ids=ids):
+                response = self.client.post(self.url, {"new_tag": "cortex", "engagement_ids": ids}, format="json")
+                self.assertEqual(400, response.status_code, response.data)
+        enqueue.assert_not_called()
+
+    def test_engagement_filter_limits_both_dry_run_and_updates(self):
+        other_test = Test.objects.exclude(engagement_id=self.finding.test.engagement_id).first()
+        self.assertIsNotNone(other_test)
+        result = migrate_prisma_finding_tags_task.run(
+            self.admin.pk, "cortex", dry_run=False, engagement_ids=[other_test.engagement_id],
+        )
+        self.assertEqual(0, result["updated"])
+        self.assertIn("prisma", self.finding.tags.values_list("name", flat=True))
+        Finding.objects.filter(pk=self.unrelated.pk).update(test=other_test)
+        self.unrelated.tags.add("prisma")
+        ids = [self.finding.test.engagement_id]
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=True, engagement_ids=ids)
+        self.assertEqual({"matched": 1, "would_update": 1, "updated": 0}, result)
+        self.assertIn("prisma", self.finding.tags.values_list("name", flat=True))
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False, engagement_ids=ids)
+        self.assertEqual(1, result["updated"])
+        self.assertSetEqual({"cortex", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
+        self.assertIn("prisma", self.unrelated.tags.values_list("name", flat=True))
+        self.assertNotIn("cortex", self.unrelated.tags.values_list("name", flat=True))
+
+    def test_empty_engagement_list_does_not_filter_findings(self):
+        self.unrelated.tags.add("prisma")
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False, engagement_ids=[])
+        self.assertEqual(2, result["updated"])
+        for finding in (self.finding, self.unrelated):
+            self.assertIn("cortex", finding.tags.values_list("name", flat=True))
+            self.assertNotIn("prisma", finding.tags.values_list("name", flat=True))
+
+    @patch("dojo.api_v2.views.migrate_prisma_finding_tags_task.apply_async")
+    def test_non_superusers_and_anonymous_users_cannot_queue_migration(self, enqueue):
+        staff = User.objects.create(username="tag-migration-staff", is_staff=True)
+        self.client.force_authenticate(staff)
+        response = self.client.post(self.url, {"new_tag": "cortex"}, format="json")
+        self.assertEqual(403, response.status_code)
+        response = APIClient().post(self.url, {"new_tag": "cortex"}, format="json")
+        self.assertIn(response.status_code, [401, 403])
+        enqueue.assert_not_called()
+
+    @patch("dojo.api_v2.views.migrate_prisma_finding_tags_task.apply_async")
+    def test_invalid_tags_are_rejected_without_queuing(self, enqueue):
+        for payload in ({}, {"new_tag": ""}, {"new_tag": "  "}, {"new_tag": "PRISMA"},
+                        {"new_tag": "two tags"}, {"new_tag": "cortex,images"},
+                        {"new_tag": "'cortex"}, {"new_tag": "a" * 256}):
+            with self.subTest(payload=payload):
+                response = self.client.post(self.url, payload, format="json")
+                self.assertEqual(400, response.status_code, response.data)
+        enqueue.assert_not_called()
+
+    def test_dry_run_counts_findings_without_changing_or_creating_tags(self):
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=True)
+        self.assertEqual({"matched": 1, "would_update": 1, "updated": 0}, result)
+        self.assertSetEqual({"prisma", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
+        self.assertFalse(self.finding.tags.tag_model.objects.filter(name="cortex").exists())
+
+    def test_replaces_only_exact_prisma_on_active_findings_and_is_idempotent(self):
+        product = self.finding.test.engagement.product
+        product_tags = set(product.tags.values_list("name", flat=True))
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
+        self.assertEqual(1, result["updated"])
+        self.assertSetEqual({"cortex", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
+        self.assertSetEqual({"prisma", "hosts"}, set(self.inactive.tags.values_list("name", flat=True)))
+        self.assertSetEqual({"prisma-cloud", "keep"}, set(self.unrelated.tags.values_list("name", flat=True)))
+        self.assertSetEqual(product_tags, set(product.tags.values_list("name", flat=True)))
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
+        self.assertEqual(0, result["updated"])
+
+    def test_existing_destination_tag_is_not_duplicated(self):
+        self.finding.tags.add("cortex")
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
+        self.assertEqual(1, result["updated"])
+        self.assertSetEqual({"cortex", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
+        self.assertEqual(1, self.finding.tags.filter(name="cortex").count())
+
+    def test_worker_rechecks_superuser_permission(self):
+        User.objects.filter(pk=self.admin.pk).update(is_superuser=False)
+        with self.assertRaises(PermissionDenied):
+            migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
+        self.assertIn("prisma", self.finding.tags.values_list("name", flat=True))
+
+    def test_inherited_prisma_fails_explicitly_and_rolls_back_finding(self):
+        product = self.finding.test.engagement.product
+        product.tags.add("prisma")
+        Product.objects.filter(pk=product.pk).update(enable_product_tag_inheritance=True)
+        with self.assertLogs("dojo.tasks", level="ERROR"), self.assertRaisesRegex(ValueError, "inherited prisma"):
+            migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
+        self.assertSetEqual({"prisma", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
 
 
 class TagTests(DojoAPITestCase):
