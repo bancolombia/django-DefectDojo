@@ -18,6 +18,14 @@ class PrismaEngagementIdentityMigrationSerializer(serializers.Serializer):
     )
 
 
+class PrismaTAppCodeEngagementMigrationSerializer(serializers.Serializer):
+    engagement_names = serializers.ListField(
+        child=serializers.CharField(max_length=300, allow_blank=False), allow_empty=False, max_length=100,
+        help_text="Prisma images engagement names (ECR) to split into tappcode-namespace-ECR engagements.",
+    )
+    dry_run = serializers.BooleanField(default=True)
+
+
 class IARecommendationSerializer(serializers.Serializer):
     status = serializers.CharField(required=False)
     data = serializers.JSONField()
