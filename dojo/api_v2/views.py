@@ -3710,7 +3710,7 @@ class AnnouncementViewSet(
     queryset = Announcement.objects.none()
     filter_backends = (DjangoFilterBackend,)
     filterset_fields = "__all__"
-    permission_classes = (permissions.UserHasConfigurationPermissionStaff,)
+    permission_classes = (permissions.UserHasAnnouncementPermission,)
 
     def get_queryset(self):
         return Announcement.objects.all().order_by("id")
