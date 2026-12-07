@@ -1462,7 +1462,7 @@ class FindingMetadataTest(BaseClass.BaseClassTest):
         self.viewname = "finding"
         self.viewset = FindingViewSet
         self.payload = {}
-        self.test_type = TestType.CONFIGURATION_PERMISSIONS
+        self.test_type = TestType.STANDARD
         self.deleted_objects = 3
         BaseClass.RESTEndpointTest.__init__(self, *args, **kwargs)
 
