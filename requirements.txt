@@ -106,12 +106,12 @@ opentelemetry-exporter-otlp==1.46.0
 opentelemetry-exporter-otlp-proto-common==1.46.0
 opentelemetry-exporter-otlp-proto-grpc==1.46.0
 opentelemetry-exporter-otlp-proto-http==1.46.0
-opentelemetry-instrumentation==0.66b3
-opentelemetry-instrumentation-wsgi==0.66b3
+opentelemetry-instrumentation==0.67b0
+opentelemetry-instrumentation-wsgi==0.67b0
 opentelemetry-proto==1.46.0
 opentelemetry-sdk==1.46.0
 opentelemetry-semantic-conventions==0.67b0
-opentelemetry-util-http==0.66b3
+opentelemetry-util-http==0.67b0
 orjson==3.13.0
 packageurl-python==0.17.6
 packaging==26.4
