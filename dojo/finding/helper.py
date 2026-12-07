@@ -973,7 +973,7 @@ def get_group_reviewers_for_finding(finding):
             continue
 
         reviewer_role_tag = settings.DD_REVIEWERS_ROLE_TAG[tag.name]
-        role = Roles(int(reviewer_role_tag)) if reviewer_role_tag != "-1" else None
+        role = Roles(int(reviewer_role_tag)) if reviewer_role_tag != "-1" else ""
         if role:
             role = role.name
             tag_name = tag.name
