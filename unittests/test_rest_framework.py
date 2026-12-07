@@ -1462,7 +1462,7 @@ class FindingMetadataTest(BaseClass.BaseClassTest):
         self.viewname = "finding"
         self.viewset = FindingViewSet
         self.payload = {}
-        self.test_type = TestType.STANDARD
+        self.test_type = TestType.CONFIGURATION_PERMISSIONS
         self.deleted_objects = 3
         BaseClass.RESTEndpointTest.__init__(self, *args, **kwargs)
 
@@ -3215,6 +3215,12 @@ class AnnouncementTest(BaseClass.BaseClassTest):
 
     def test_create(self):
         self.skipTest("Only one Announcement can exists")
+
+    def test_list_configuration_not_authorized(self):
+        self.skipTest("Announcement endpoint does not use configuration permission flow for list")
+
+    def test_detail_configuration_not_authorized(self):
+        self.skipTest("Announcement endpoint does not use configuration permission flow for detail")
 
 
 class NotificationWebhooksTest(BaseClass.BaseClassTest):

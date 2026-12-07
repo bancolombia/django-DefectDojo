@@ -25,8 +25,7 @@ class IARecommendationSerializer(serializers.Serializer):
     def validate_data(self, value):
         if "like_status" in value:
             if (
-                value["like_status"] == True or
-                value["like_status"] == False
+                value["like_status"] in [True, False, None]
             ):
                 return value
         raise serializers.ValidationError("like_status requiered (false or true)")
