@@ -1534,3 +1534,27 @@ class UserHasIaRecommendationPermission(permissions.BasePermission):
                 Permissions.Engagement_View,
             )
         return True
+
+class UserHasAnnouncementPermission(permissions.BasePermission):
+    path_announcements_post = re.compile(r"^/api/v2/announcements/$")
+    path_announcements = re.compile(r"^/api/v2/announcements/\d+/$")
+
+    def has_permission(self, request, view):
+        if (
+            request.method == "POST"
+            and UserHasAnnouncementPermission.path_announcements_post.match(request.path)
+        ):
+            # Create does not have an instance yet, so we validate global add permission.
+            return user_has_global_permission(request.user, Permissions.Announcement_Add)
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        if not UserHasAnnouncementPermission.path_announcements.match(request.path) and request.method == "GET":
+            return True
+
+        if UserHasAnnouncementPermission.path_announcements.match(request.path):
+            if request.method in ["PATCH", "PUT"]:
+                return user_has_global_permission(request.user, Permissions.Announcement_Edit)
+            if request.method == "DELETE":
+                return user_has_global_permission(request.user, Permissions.Announcement_Delete)
+        return True
