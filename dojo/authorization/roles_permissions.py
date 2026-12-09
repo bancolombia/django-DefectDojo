@@ -365,6 +365,14 @@ class Permissions(IntEnum):
             Permissions.Product_View,
             Permissions.Product_Edit,
             Permissions.Product_Delete,
+            Permissions.Engagement_View,
+            Permissions.Component_View,
+            Permissions.Long_Risk_Acceptance_Eng_View,
+            Permissions.Long_Risk_Acceptance_Impact_Economic_Add,
+            Permissions.Transfer_Finding_Add,
+            Permissions.Transfer_Finding_Finding_View,
+            Permissions.Endpoint_View,
+            Permissions.Product_API_Scan_Configuration_View
         }
 
     @classmethod

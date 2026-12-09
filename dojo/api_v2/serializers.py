@@ -1641,8 +1641,16 @@ class TestToFilesSerializer(serializers.Serializer):
         return {"test_id": test.id, "files": new_files}
 
 
+class TestImportBasicSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Test_Import
+        fields = "__all__"
+
 class TestImportFindingActionSerializer(serializers.ModelSerializer):
     """Serializer for reading Test_Import_Finding_Action (read-only)"""
+    test_import = TestImportBasicSerializer(read_only=True)
+    finding = serializers.PrimaryKeyRelatedField(queryset=Finding.objects.all())
+    action = serializers.ChoiceField(choices=IMPORT_ACTIONS, read_only=True)
     class Meta:
         model = Test_Import_Finding_Action
         fields = "__all__"
@@ -2185,6 +2193,11 @@ class FindingSerializer(PermissionPayloadMixin, serializers.ModelSerializer):
     input_flows = InputFlowBasicSerializer(source="Input_flows", many=True, read_only=True)
     input_flows_ids = AuthorizedInputFlowField(source="Input_flows", many=True, write_only=True, required=False)
     sla_period = serializers.IntegerField(read_only=True, allow_null=True)
+    test_import_finding_action = TestImportFindingActionSerializer(
+    source="test_import_finding_action_set",
+    read_only=True,
+    many=True,
+    )
     permission_registry = Permissions.get_finding_permissions()
     class Meta:
         model = Finding
