@@ -148,7 +148,7 @@ steps:
       $(Build.ArtifactStagingDirectory)
 
   displayName: "Copy Files"
-  condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
+  # condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
 
 - task: ArchiveFiles@2
   displayName: "Archive Artifact"
@@ -157,7 +157,7 @@ steps:
     includeRootFolder: false
     archiveFile: "$(Build.ArtifactStagingDirectory)/$(DefinitionName).zip"
 
-  condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
+  # condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
 
 - task: PublishBuildArtifacts@1
   displayName: "Publish Artifact: $(DefinitionName)_artifact"
@@ -165,7 +165,7 @@ steps:
     PathtoPublish: "$(Build.ArtifactStagingDirectory)/$(DefinitionName).zip"
     ArtifactName: "$(DefinitionName)_artifact"
 
-  condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
+  # condition: and(succeeded(), contains(variables['Build.SourceBranch'], 'refs/tags/v'))
 
 - task: JFrogGenericArtifacts@1
   displayName: "JFrog Generic Upload"
