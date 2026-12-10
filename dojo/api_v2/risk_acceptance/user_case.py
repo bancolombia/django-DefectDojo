@@ -3,9 +3,14 @@ from dojo.api_v2.api_error import ApiError
 from dojo.utils import sla_expiration_risk_acceptance, get_product
 from django.utils import timezone
 from dateutil.relativedelta import relativedelta
-from dojo.models import Risk_Acceptance
-from dojo.api_v2.utils import http_response
-from dojo.risk_acceptance.risk_pending import abuse_control
+from dojo.models import Finding, Risk_Acceptance
+from dojo.authorization.authorization import user_has_permission
+from dojo.authorization.roles_permissions import Permissions
+from dojo.risk_acceptance.helper import (
+    add_findings_to_risk_acceptance,
+    remove_finding_from_risk_acceptance,
+)
+from dojo.risk_acceptance.risk_pending import abuse_control, risk_acceptance_decline
 import dojo.risk_acceptance.risk_pending as rp_helper
 logger = logging.getLogger(__name__)
 
@@ -139,3 +144,91 @@ class UseCaseRiskAcceptance:
         self.__asigned_status(instance)
         self.__save(instance)
         return instance
+
+
+class UseCaseRiskAcceptanceFindingAction:
+    EVENT_ACCEPT = "accept"
+    EVENT_ACCEPT_LEGACY = "accepte"
+    EVENT_REJECT = "reject"
+    EVENT_DELETE = "delete"
+
+    EVENT_PERMISSION = {
+        EVENT_ACCEPT: Permissions.Risk_Acceptance,
+        EVENT_REJECT: Permissions.Risk_Unaccept,
+        EVENT_DELETE: Permissions.Risk_Acceptance_Delete,
+    }
+
+    def __init__(self, risk_acceptance: Risk_Acceptance, finding: Finding, event: str, user):
+        self._risk_acceptance = risk_acceptance
+        self._finding = finding
+        self._event = (event or "").strip().lower()
+        self._user = user
+
+    def _normalize_event(self):
+        if self._event == self.EVENT_ACCEPT_LEGACY:
+            return self.EVENT_ACCEPT
+        return self._event
+
+    def _validate_permission(self, normalized_event: str):
+        permission = self.EVENT_PERMISSION.get(normalized_event)
+        if permission is None:
+            raise ApiError.bad_request(
+                detail=f"Invalid event '{self._event}'. Allowed: accept, accepte, reject, delete",
+            )
+        if not user_has_permission(self._user, self._risk_acceptance, permission):
+            raise ApiError.forbidden(
+                detail=f"You do not have permission to execute '{normalized_event}' action",
+            )
+
+    def _validate_finding_relation(self, normalized_event: str):
+        is_linked = self._risk_acceptance.accepted_findings.filter(id=self._finding.id).exists()
+
+        if normalized_event == self.EVENT_ACCEPT:
+            engagement = self._risk_acceptance.engagement
+            if engagement and self._finding.test.engagement_id != engagement.id:
+                raise ApiError.bad_request(
+                    detail="Finding engagement does not match risk acceptance engagement",
+                )
+            return
+
+        if not is_linked:
+            raise ApiError.bad_request(
+                detail="Finding is not linked to this risk acceptance",
+            )
+
+    def execute(self):
+        normalized_event = self._normalize_event()
+        self._validate_permission(normalized_event)
+        self._validate_finding_relation(normalized_event)
+
+        if normalized_event == self.EVENT_ACCEPT:
+            add_findings_to_risk_acceptance(self._user, self._risk_acceptance, [self._finding])
+            return {
+                "event": normalized_event,
+                "finding_id": self._finding.id,
+                "risk_acceptance_id": self._risk_acceptance.id,
+                "message": "Finding accepted into risk acceptance successfully",
+            }
+
+        if normalized_event == self.EVENT_REJECT:
+            response = risk_acceptance_decline(
+                eng=self._risk_acceptance.engagement,
+                finding=self._finding,
+                risk_acceptance=self._risk_acceptance,
+            )
+            if response.status != "OK":
+                raise ApiError.precondition_failed(detail=response.message)
+            return {
+                "event": normalized_event,
+                "finding_id": self._finding.id,
+                "risk_acceptance_id": self._risk_acceptance.id,
+                "message": response.message,
+            }
+
+        remove_finding_from_risk_acceptance(self._user, self._risk_acceptance, self._finding)
+        return {
+            "event": normalized_event,
+            "finding_id": self._finding.id,
+            "risk_acceptance_id": self._risk_acceptance.id,
+            "message": "Finding removed from risk acceptance successfully",
+        }
