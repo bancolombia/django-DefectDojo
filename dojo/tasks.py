@@ -311,6 +311,20 @@ def _get_prisma_scope_tag(finding: Finding) -> str | None:
     return None
 
 
+def _get_prisma_or_cortex_tag(finding_tags: set[str], scan_type: str) -> str:
+    if "cortex" in finding_tags:
+        return "cortex"
+    if finding_tags:
+        return "prisma"
+
+    scan_type = (scan_type or "").lower()
+    tag_from_parser = next(
+        (tag for key, tag in settings.DD_CUSTOM_TAG_PARSER.items() if key in scan_type),
+        None,
+    )
+    return tag_from_parser if tag_from_parser in {"prisma", "cortex"} else "prisma"
+
+
 @app.task
 def update_findings_without_tags(*args, **kwargs):
     logger.info("Starting update of findings without tags")
@@ -319,6 +333,7 @@ def update_findings_without_tags(*args, **kwargs):
         .filter(
             Q(tags_count=0)
             | Q(tags_count=1, tags__name="prisma")
+            | Q(tags_count=1, tags__name="cortex")
         )
         .distinct()
     )
@@ -333,10 +348,12 @@ def update_findings_without_tags(*args, **kwargs):
 
         if (not finding_tags and "ciclo_escaneo" in test_tags and "Twistlock Image Scan" in finding.test.scan_type) or (
             "prisma" in finding_tags and "ciclo_escaneo" in test_tags
+            or "cortex" in finding_tags and "ciclo_escaneo" in test_tags
         ):
             scope_tag = _get_prisma_scope_tag(finding)
             if scope_tag:
-                new_tags = {"prisma", scope_tag}
+                system_tag = _get_prisma_or_cortex_tag(finding_tags, finding.test.scan_type)
+                new_tags = {system_tag, scope_tag}
                 if finding_tags != new_tags:
                     finding.tags.set(resolve_persisted_tags(finding.tags, sorted(new_tags)), clear=True)
                     updated_count += 1
