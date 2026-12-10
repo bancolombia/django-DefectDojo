@@ -18,7 +18,6 @@ from dojo.group.queries import get_users_for_group, get_users_for_group_by_role
 from dojo.authorization.roles_permissions import Permissions
 from dojo.templatetags.authorization_tags import is_in_group
 from dojo.importers.auto_create_context import AutoCreateContextManager
-from dojo.engine_tools.helpers import Constants
 from dojo.api_v2.long_risk_acceptance.models import RiskAcceptanceEngagement, RiskAcceptanceEngagementEconomicImpact
 from dojo.models import (
     Cred_Mapping,

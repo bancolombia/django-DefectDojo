@@ -50,8 +50,9 @@ class Constants(Enum):
     REVIEWERS_MAINTAINER_GROUP = settings.REVIEWER_GROUP_NAME
     APPROVERS_CYBERSECURITY_GROUP = settings.APPROVER_GROUP_NAME
     ENGINE_CONTAINER_TAG = settings.DD_CUSTOM_TAG_PARSER.get("twistlock")
-    TAG_PRISMA = settings.FINDING_EXCLUSION_FILTER_TAGS.split(",")[0]
-    TAG_TENABLE = settings.FINDING_EXCLUSION_FILTER_TAGS.split(",")[1]
+    TAG_PRISMA = "prisma"
+    TAG_CORTEX = "cortex"
+    TAG_TENABLE = "tenable"
     TAG_HACKING = settings.PROVIDERS.split("//")[0]
     RISK_ACTIVE = "Risk Active"
 
@@ -239,6 +240,7 @@ def check_prisma_and_tenable_cve(cve: str) -> tuple[bool, bool]:
         Finding.objects.filter(cve__in=unique_ids, active=True)
         .filter(
             Q(tags__name__icontains=Constants.TAG_PRISMA.value)
+            | Q(tags__name__icontains="cortex")
             | Q(tags__name__icontains=Constants.ENGINE_CONTAINER_TAG.value)
         )
         .exists()
@@ -270,10 +272,10 @@ def send_mail_to_cybersecurity(
         )
 
         if has_prisma_findings:
-            recipient = cyber_providers.get("prisma", "")
+            recipient = cyber_providers.get(Constants.TAG_PRISMA.value, "") or cyber_providers.get(Constants.TAG_CORTEX.value, "")
 
         if has_tenable_findings:
-            recipient = cyber_providers.get("tenable", "")
+            recipient = cyber_providers.get(Constants.TAG_TENABLE.value, "")
 
     # The practice is not in the list of providers
     if not recipient:

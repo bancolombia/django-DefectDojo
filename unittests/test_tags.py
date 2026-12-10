@@ -3,12 +3,13 @@ import random
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient, APITestCase
 
 from dojo.models import Finding, Product, Test, User
 from dojo.product.helpers import propagate_tags_on_product_sync
-from dojo.tasks import migrate_prisma_finding_tags_task
+from dojo.tasks import _get_prisma_or_cortex_tag, migrate_prisma_finding_tags_task
 from dojo.validators import resolve_persisted_tags
 
 from .dojo_test_case import DojoAPITestCase, get_unit_tests_scans_path
@@ -18,6 +19,13 @@ logger = logging.getLogger(__name__)
 
 class PrismaFindingTagMigrationTests(APITestCase):
     fixtures = ["dojo_testdata.json"]
+
+    def test_prisma_scope_tag_uses_cortex_parser_mapping(self):
+        with override_settings(DD_CUSTOM_TAG_PARSER={"twistlock": "cortex"}):
+            self.assertEqual("cortex", _get_prisma_or_cortex_tag(set(), "Twistlock Image Scan"))
+        self.assertEqual("cortex", _get_prisma_or_cortex_tag({"cortex"}, "Twistlock Image Scan"))
+        self.assertEqual("prisma", _get_prisma_or_cortex_tag({"prisma"}, "Twistlock Image Scan"))
+        self.assertEqual("prisma", _get_prisma_or_cortex_tag(set(), "Twistlock Image Scan"))
 
     def setUp(self):
         self.admin = User.objects.get(username="admin")
