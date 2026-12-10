@@ -14,6 +14,7 @@ from azure.devops.connection import Connection
 from azure.devops.v7_1.work.models import TeamContext
 from azure.devops.v7_0.work_item_tracking.models import JsonPatchOperation, Wiql
 from django.conf import settings
+from django.utils.html import escape
 from msrest.authentication import BasicAuthentication
 
 from dojo.models import GeneralSettings, Dojo_User, Finding
@@ -224,17 +225,22 @@ class AzureDevOpsWorkItemHelper:
                 return values
         return []
     
-    def _get_description_DOR(self, user: Dojo_User, finding: int, description: str):
+    def _get_description_DOR(self, user: Dojo_User, finding: int, description: str, retest=False):
         """Get the description for Definition of Ready (DOR)."""
         findings = Finding.objects.filter(id__in=finding)
         user_name = f"{user.username} <{user.email}>"
         product = get_product(findings[0])
-        description ="Findings: " + ",\n".join([str(f.id) for f in findings])
+
+        finding_description = "Findings: " + ",\n".join([str(f.id) for f in findings])
+
+        if retest and description:
+            finding_description += f"\n\nRetest details:\n{escape(description)}"
+
         return (
             f"- User requesting the advice:  {user_name} \n" \
             f"- EVC: {product.prod_type.name} \n" \
             f"- CELULA: {extract_field_from_text_regex(product.description, 'AREA RESPONSABLE TI')} \n" \
-            f"Problem description: {description}"
+            f"Problem description: {finding_description}"
         )
 
 
@@ -245,7 +251,7 @@ class AzureDevOpsWorkItemHelper:
         user,
         evidence_and_image,
         finding,
-
+        retest=False,
     ):
         target_type = self._work_item_type
         evidence_and_image = evidence_and_image if evidence_and_image else "Not file input"
@@ -255,7 +261,7 @@ class AzureDevOpsWorkItemHelper:
         work_client = connection.clients.get_work_client()
 
         try:
-            description = self._get_description_DOR(user, finding, description)
+            description = self._get_description_DOR(user, finding, description, retest=retest)
             profile_connection = self._get_profile_connection()
             profile_client = profile_connection.clients.get_profile_client()
             me = profile_client.get_profile("me")
@@ -374,7 +380,8 @@ def create_azure_work_item_task(
     description,
     user,
     evidence_and_image,
-    finding_ids
+    finding_ids,
+    retest=False,
 ):
     try:
         user_obj = Dojo_User.objects.get(username=user)
@@ -387,6 +394,7 @@ def create_azure_work_item_task(
             user=user_obj,
             evidence_and_image=evidence_and_image,
             finding=finding_ids,
+            retest=retest,
         )
         if finding_ids and work_item_id:
             findings = Finding.objects.filter(id__in=finding_ids)
