@@ -138,7 +138,7 @@ PyGithub==2.11.0
 PyJWT==2.15.1
 PyNaCl==1.6.2
 pyOpenSSL==26.5.1
-pypdf==7.2.0
+pypdf==7.3.0
 pysaml2==7.5.5
 python-dateutil==2.9.0.post0
 python-gitlab==9.0.1
