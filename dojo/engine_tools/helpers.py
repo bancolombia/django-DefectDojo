@@ -240,7 +240,7 @@ def check_prisma_and_tenable_cve(cve: str) -> tuple[bool, bool]:
         Finding.objects.filter(cve__in=unique_ids, active=True)
         .filter(
             Q(tags__name__icontains=Constants.TAG_PRISMA.value)
-            | Q(tags__name__icontains="cortex")
+            | Q(tags__name__icontains=Constants.TAG_CORTEX.value)
             | Q(tags__name__icontains=Constants.ENGINE_CONTAINER_TAG.value)
         )
         .exists()
