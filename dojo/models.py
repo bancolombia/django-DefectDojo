@@ -3467,7 +3467,7 @@ class Finding(models.Model):
         if "zero_day" in self.tags:
             sla_period = settings.SLA_ZERO_DAY_PERIOD
         if sla_period is not None and enforce_period:
-            if self.tags and any(tag in self.tags for tag in settings.PRIORITY_FILTER_TAGS.split(",")[:2]):
+            if self.tags and any(tag in self.tags for tag in ["prisma", "cortex", "tenable"]):
                 self.sla_expiration_date = sla_start_date + relativedelta(days=sla_period) + timedelta(days=settings.SLA_FREEZE_DAYS)
             else:
                 self.sla_expiration_date = sla_start_date + relativedelta(days=sla_period)
