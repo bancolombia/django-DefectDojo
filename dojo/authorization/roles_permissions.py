@@ -497,6 +497,7 @@ def get_roles_with_permissions():
             Permissions.Long_Risk_Acceptance_Impact_Economic_View,
             Permissions.Risk_Acceptance_Send_Email,
             Permissions.Announcement_View,
+            Permissions.Input_Flow_View,
         },
         Roles.API_Importer: {
             Permissions.Product_Type_Add,
