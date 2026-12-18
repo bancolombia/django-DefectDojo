@@ -31,7 +31,7 @@ class PrismaFindingTagMigrationTests(APITestCase):
         self.admin = User.objects.get(username="admin")
         self.client.force_authenticate(self.admin)
         self.url = reverse("finding-bulk-replace-prisma-tag")
-        Finding.objects.update(active=False)
+        Finding.objects.update(active=False, is_mitigated=True)
         self.finding, self.inactive, self.unrelated = list(Finding.objects.order_by("pk")[:3])
         for finding, tags in (
             (self.finding, ["prisma", "images", "keep"]),
@@ -39,6 +39,7 @@ class PrismaFindingTagMigrationTests(APITestCase):
             (self.unrelated, ["prisma-cloud", "keep"]),
         ):
             finding.tags.set(resolve_persisted_tags(finding.tags, tags), clear=True)
+        Finding.objects.filter(pk__in=[self.finding.pk, self.inactive.pk, self.unrelated.pk]).update(is_mitigated=False)
         Finding.objects.filter(pk__in=[self.finding.pk, self.unrelated.pk]).update(active=True)
 
     @patch("dojo.api_v2.views.migrate_prisma_finding_tags_task.apply_async")
@@ -73,6 +74,7 @@ class PrismaFindingTagMigrationTests(APITestCase):
         enqueue.assert_not_called()
 
     def test_engagement_filter_limits_both_dry_run_and_updates(self):
+        Finding.objects.filter(pk=self.inactive.pk).update(is_mitigated=True)
         other_test = Test.objects.exclude(engagement_id=self.finding.test.engagement_id).first()
         self.assertIsNotNone(other_test)
         result = migrate_prisma_finding_tags_task.run(
@@ -89,14 +91,15 @@ class PrismaFindingTagMigrationTests(APITestCase):
         result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False, engagement_ids=ids)
         self.assertEqual(1, result["updated"])
         self.assertSetEqual({"cortex", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
+        self.assertSetEqual({"prisma", "hosts"}, set(self.inactive.tags.values_list("name", flat=True)))
         self.assertIn("prisma", self.unrelated.tags.values_list("name", flat=True))
         self.assertNotIn("cortex", self.unrelated.tags.values_list("name", flat=True))
 
     def test_empty_engagement_list_does_not_filter_findings(self):
         self.unrelated.tags.add("prisma")
         result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False, engagement_ids=[])
-        self.assertEqual(2, result["updated"])
-        for finding in (self.finding, self.unrelated):
+        self.assertEqual(3, result["updated"])
+        for finding in (self.finding, self.inactive, self.unrelated):
             self.assertIn("cortex", finding.tags.values_list("name", flat=True))
             self.assertNotIn("prisma", finding.tags.values_list("name", flat=True))
 
@@ -122,26 +125,32 @@ class PrismaFindingTagMigrationTests(APITestCase):
 
     def test_dry_run_counts_findings_without_changing_or_creating_tags(self):
         result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=True)
-        self.assertEqual({"matched": 1, "would_update": 1, "updated": 0}, result)
+        self.assertEqual({"matched": 2, "would_update": 2, "updated": 0}, result)
         self.assertSetEqual({"prisma", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
         self.assertFalse(self.finding.tags.tag_model.objects.filter(name="cortex").exists())
 
-    def test_replaces_only_exact_prisma_on_active_findings_and_is_idempotent(self):
+    def test_replaces_exact_prisma_on_unmitigated_findings_and_is_idempotent(self):
         product = self.finding.test.engagement.product
         product_tags = set(product.tags.values_list("name", flat=True))
         result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
-        self.assertEqual(1, result["updated"])
+        self.assertEqual(2, result["updated"])
         self.assertSetEqual({"cortex", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
-        self.assertSetEqual({"prisma", "hosts"}, set(self.inactive.tags.values_list("name", flat=True)))
+        self.assertSetEqual({"cortex", "hosts"}, set(self.inactive.tags.values_list("name", flat=True)))
         self.assertSetEqual({"prisma-cloud", "keep"}, set(self.unrelated.tags.values_list("name", flat=True)))
         self.assertSetEqual(product_tags, set(product.tags.values_list("name", flat=True)))
         result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
         self.assertEqual(0, result["updated"])
 
+    def test_mitigated_findings_are_excluded(self):
+        Finding.objects.filter(pk=self.inactive.pk).update(is_mitigated=True)
+        result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
+        self.assertEqual(1, result["updated"])
+        self.assertIn("prisma", self.inactive.tags.values_list("name", flat=True))
+
     def test_existing_destination_tag_is_not_duplicated(self):
         self.finding.tags.add("cortex")
         result = migrate_prisma_finding_tags_task.run(self.admin.pk, "cortex", dry_run=False)
-        self.assertEqual(1, result["updated"])
+        self.assertEqual(2, result["updated"])
         self.assertSetEqual({"cortex", "images", "keep"}, set(self.finding.tags.values_list("name", flat=True)))
         self.assertEqual(1, self.finding.tags.filter(name="cortex").count())
 

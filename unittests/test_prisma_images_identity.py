@@ -345,7 +345,7 @@ class PrismaIdentityMigrationApiTests(APITestCase):
         self.client.force_authenticate(User.objects.get(username="admin"))
         self.url = reverse("finding-bulk-migrate-prisma-ids")
         self.finding = Finding.objects.order_by("pk").first()
-        Finding.objects.exclude(pk=self.finding.pk).update(active=False)
+        Finding.objects.exclude(pk=self.finding.pk).update(active=False, is_mitigated=True)
         ScanTest.objects.filter(pk=self.finding.test_id).update(title="ciclo_escaneo")
         self.engagement = self.finding.test.engagement
         Engagement.objects.filter(pk=self.engagement.pk).update(name="app", description="ITEM: IMAGES\nPROVIDER: PRISMA")
@@ -493,13 +493,22 @@ class PrismaIdentityMigrationApiTests(APITestCase):
         self.assertEqual(self.old_id, self.finding.unique_id_from_tool)
 
     @patch("dojo.finding.prisma_images_identity.EngineImageClient")
-    def test_wrong_item_test_tag_or_inactive_finding_are_excluded(self, client_class):
-        for field, value in [("active", False), ("is_mitigated", True)]:
-            with self.subTest(field=field):
-                Finding.objects.filter(pk=self.finding.pk).update(**{field: value})
-                response = self.client.post(self.url, {}, format="json")
-                self.assertEqual(202, response.status_code)
-                Finding.objects.filter(pk=self.finding.pk).update(active=True, is_mitigated=False)
+    def test_mitigated_findings_are_excluded(self, client_class):
+        Finding.objects.filter(pk=self.finding.pk).update(is_mitigated=True)
+        response = self.client.post(self.url, {}, format="json")
+        self.assertEqual(202, response.status_code)
+        client_class.assert_not_called()
+
+    @patch("dojo.finding.prisma_images_identity.EngineImageClient")
+    def test_inactive_unmitigated_findings_are_included(self, client_class):
+        self.configure_client(client_class)
+        Finding.objects.filter(pk=self.finding.pk).update(active=False)
+        response = self.client.post(self.url, {}, format="json")
+        self.assertEqual(202, response.status_code, response.data)
+        client_class.return_value.get_runtime.assert_called_once_with("app")
+
+    @patch("dojo.finding.prisma_images_identity.EngineImageClient")
+    def test_wrong_item_test_or_tag_are_excluded(self, client_class):
         Engagement.objects.filter(pk=self.engagement.pk).update(description="ITEM: HOSTS")
         self.assertEqual(202, self.client.post(self.url, {}, format="json").status_code)
         Engagement.objects.filter(pk=self.engagement.pk).update(description="ITEM: ECR")
