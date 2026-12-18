@@ -6,6 +6,56 @@ from unittests.dojo_test_case import DojoTestCase, get_unit_tests_scans_path
 
 
 class TestTwistlockParser(DojoTestCase):
+    def test_csv_last_observed_exploitable_and_fix_available(self):
+        row = {
+            "CVE ID": "CVE-1", "Packages": "openssl", "Severity": "high",
+            "Risk Factors": "Remote execution", "Exploitable": "True",
+            "Last Observed": "2026-12-16T13:00:00Z", "Fix Available": "True",
+        }
+
+        finding = TwistlockCSVParser().parse_issue(row, Test())
+
+        self.assertIs(finding.fix_available, True)
+        self.assertIn(
+            "<p><strong>Risk Factors:</strong> Remote execution</p>"
+            "<p><strong>Exploitable:</strong> True</p>",
+            finding.description,
+        )
+        self.assertIn("Last Observed:</strong> 2026-12-16T13:00:00Z", finding.description)
+
+    def test_csv_fix_available_false_empty_and_missing(self):
+        for extra, expected in [
+            ({"Fix Available": "False"}, False),
+            ({"Fix Available": " false "}, False),
+            ({"Fix Available": ""}, None),
+            ({}, None),
+        ]:
+            with self.subTest(extra=extra):
+                row = {"CVE ID": "CVE-1", "Packages": "openssl", **extra}
+
+                finding = TwistlockCSVParser().parse_issue(row, Test())
+
+                self.assertIs(finding.fix_available, expected)
+                self.assertNotIn("Last Observed:", finding.description)
+                self.assertNotIn("Exploitable:", finding.description)
+
+    def test_csv_rejects_invalid_fix_available(self):
+        row = {"CVE ID": "CVE-1", "Packages": "openssl", "Fix Available": "unknown"}
+
+        with self.assertRaisesMessage(ValueError, "Fix Available must be True, False, or empty."):
+            TwistlockCSVParser().parse_issue(row, Test())
+
+    def test_csv_new_description_fields_preserve_values(self):
+        row = {
+            "CVE ID": "CVE-1", "Packages": "openssl",
+            "Last Observed": "<date>", "Exploitable": "<flag>",
+        }
+
+        finding = TwistlockCSVParser().parse_issue(row, Test())
+
+        self.assertIn("Last Observed:</strong> <date>", finding.description)
+        self.assertIn("Exploitable:</strong> <flag>", finding.description)
+
     def test_csv_deployments_and_containers_preserve_custom_id(self):
         import base64
 
