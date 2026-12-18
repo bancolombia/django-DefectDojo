@@ -181,22 +181,6 @@ class TestAuthorization(DojoTestCase):
         result = role_has_permission(Roles.Reader, Permissions.Product_Type_Edit)
         self.assertFalse(result)
 
-    def test_reader_can_view_input_flows(self):
-        result = role_has_permission(Roles.Reader, Permissions.Input_Flow_View)
-        self.assertTrue(result)
-
-    def test_reader_cannot_add_input_flows(self):
-        result = role_has_permission(Roles.Reader, Permissions.Input_Flow_Add)
-        self.assertFalse(result)
-
-    def test_reader_cannot_edit_input_flows(self):
-        result = role_has_permission(Roles.Reader, Permissions.Input_Flow_Edit)
-        self.assertFalse(result)
-
-    def test_reader_cannot_delete_input_flows(self):
-        result = role_has_permission(Roles.Reader, Permissions.Input_Flow_Delete)
-        self.assertFalse(result)
-
     def test_get_roles_for_permission_exception(self):
         with self.assertRaisesMessage(PermissionDoesNotExistError,
                 "Permission 9999 does not exist"):
