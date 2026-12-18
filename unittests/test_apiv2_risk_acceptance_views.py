@@ -2,8 +2,9 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
+from unittest.mock import patch
 
-from dojo.models import Dojo_User, Note_Type, Notes, Risk_Acceptance
+from dojo.models import Dojo_User, Finding, Note_Type, Notes, Risk_Acceptance
 
 
 class RiskAcceptanceViewSetTests(APITestCase):
@@ -87,3 +88,29 @@ class RiskAcceptanceViewSetTests(APITestCase):
         response = self.client.get(url, format="json")
 
         self.assertEqual(status.HTTP_404_NOT_FOUND, response.status_code)
+
+    def test_finding_action_invalid_payload_returns_bad_request(self):
+        url = reverse("risk_acceptance-finding-action", kwargs={"pk": self.risk_acceptance.id})
+        response = self.client.post(url, {"event": "accept"}, format="json")
+        self.assertEqual(status.HTTP_400_BAD_REQUEST, response.status_code, response.data)
+
+    @patch("dojo.api_v2.risk_acceptance.views.UseCaseRiskAcceptanceFindingAction.execute")
+    def test_finding_action_returns_service_response(self, mock_execute):
+        finding = Finding.objects.order_by("id").first()
+        self.assertIsNotNone(finding)
+        mock_execute.return_value = {
+            "event": "accept",
+            "finding_id": finding.id,
+            "risk_acceptance_id": self.risk_acceptance.id,
+            "message": "ok",
+        }
+
+        url = reverse("risk_acceptance-finding-action", kwargs={"pk": self.risk_acceptance.id})
+        response = self.client.post(
+            url,
+            {"event": "accept", "finding": finding.id},
+            format="json",
+        )
+
+        self.assertEqual(status.HTTP_200_OK, response.status_code, response.data)
+        self.assertEqual("ok", response.data["message"])

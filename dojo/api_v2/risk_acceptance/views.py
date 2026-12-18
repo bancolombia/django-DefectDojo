@@ -24,7 +24,10 @@ from dojo.risk_acceptance.risk_pending import (
     get_user_with_permission_key)
 from dojo.risk_acceptance.notification import Notification as NotificationRiskAcceptance
 from dojo.risk_acceptance.serializers import RiskAcceptanceEmailSerializer
-from dojo.api_v2.risk_acceptance.serializers import RiskAcceptanceToNotesSerializer
+from dojo.api_v2.risk_acceptance.serializers import (
+    RiskAcceptanceFindingActionSerializer,
+    RiskAcceptanceToNotesSerializer,
+)
 from dojo.api_v2.views import PrefetchDojoModelViewSet
 from dojo.models import Risk_Acceptance, Notes
 from dojo.risk_acceptance.queries import get_authorized_risk_acceptances
@@ -34,7 +37,10 @@ from dojo.authorization.roles_permissions import Permissions
 from dojo.api_v2.api_error import ApiError
 from dojo.api_v2.utils import http_response
 from dojo.api_v2 import serializers
-from dojo.api_v2.risk_acceptance.user_case import UseCaseRiskAcceptance
+from dojo.api_v2.risk_acceptance.user_case import (
+    UseCaseRiskAcceptance,
+    UseCaseRiskAcceptanceFindingAction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +98,26 @@ class RiskAcceptanceViewSet(
             remove_finding_from_risk_acceptance(request.user, instance, finding)
         # return the response of the object being deleted
         return super().destroy(request, pk=pk)
+
+    @extend_schema(
+        methods=["POST"],
+        request=RiskAcceptanceFindingActionSerializer,
+        responses={status.HTTP_200_OK: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"])
+    def finding_action(self, request, pk=None):
+        risk_acceptance = self.get_object()
+        serializer = RiskAcceptanceFindingActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        service = UseCaseRiskAcceptanceFindingAction(
+            risk_acceptance=risk_acceptance,
+            finding=serializer.validated_data["finding"],
+            event=serializer.validated_data["event"],
+            user=request.user,
+        )
+        result = service.execute()
+        return http_response.ok(message=result["message"], data=result)
 
     def get_queryset(self):
         qs = (
