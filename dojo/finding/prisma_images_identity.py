@@ -298,7 +298,7 @@ def migrate_engagement(engagement, queryset, client, dry_run,
 
 def prisma_images_identity_findings(user):
     return get_authorized_findings(Permissions.Finding_Edit, user=user).filter(
-        active=True, is_mitigated=False,
+        is_mitigated=False,
         test__title__iregex=r"^ciclo[ _-]escaneo$",
         test__engagement__description__iregex=r"(^|\n)\s*ITEM:\s*(IMAGES|ECR)(\s|$)",
     ).filter(tags__name="prisma").filter(tags__name="images")

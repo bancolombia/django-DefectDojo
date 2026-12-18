@@ -261,7 +261,7 @@ def migrate_prisma_finding_tags_task(user_id, new_tag, dry_run, engagement_ids=N
     new_tag = payload.validated_data["new_tag"]
     dry_run = payload.validated_data["dry_run"]
     engagement_ids = payload.validated_data.get("engagement_ids")
-    eligible = Finding.objects.filter(active=True, tags__name="prisma")
+    eligible = Finding.objects.filter(is_mitigated=False, tags__name="prisma")
     if engagement_ids:
         eligible = eligible.filter(test__engagement_id__in=engagement_ids)
     result = {"matched": eligible.count(), "would_update": 0, "updated": 0}

@@ -61,6 +61,14 @@ class TwistlockCSVParser:
         data_collections = row.get("Collections", "")
         data_deployment = row.get("Deployment", "")
         data_container_name = row.get("Container Name", "")
+        data_last_observed = row.get("Last Observed", "")
+        data_exploitable = row.get("Exploitable", "")
+        data_fix_available = (row.get("Fix Available") or "").strip().lower()
+        fix_available = None
+        if data_fix_available:
+            if data_fix_available not in {"true", "false"}:
+                raise ValueError("Fix Available must be True, False, or empty.")
+            fix_available = data_fix_available == "true"
 
         # Build container/image metadata for impact field (Item 3)
         impact_parts = []
@@ -165,8 +173,11 @@ class TwistlockCSVParser:
                 data_unique_id,
                 data_ami_id,
                 data_labels,
+                data_last_observed,
+                data_exploitable,
             ),
             mitigation=data_fix_status,
+            fix_available=fix_available,
             references=row.get("Vulnerability Link", ""),
             component_name=textwrap.shorten(
                 data_package_name,
@@ -247,6 +258,8 @@ class TwistlockCSVParser:
         data_unique_id,
         data_ami_id,
         data_labels,
+        data_last_observed="",
+        data_exploitable="",
     ):
         from django.utils.html import format_html
 
@@ -291,6 +304,8 @@ class TwistlockCSVParser:
             + "</p><p><strong>Risk Factors:</strong> "
             + str(data_risk_factors)
             + "</p>"
+            + ("<p><strong>Exploitable:</strong> " + str(data_exploitable) + "</p>"
+               if data_exploitable else "")
             + "</p><p><strong>Cause:</strong> "
             + str(data_cause)
             + "</p>"
@@ -333,6 +348,8 @@ class TwistlockCSVParser:
             + "</p><p><strong>Discovered:</strong> "
             + str(data_discovered)
             + "</p>"
+            + ("<p><strong>Last Observed:</strong> " + str(data_last_observed) + "</p>"
+               if data_last_observed else "")
             + "</p><p><strong>Ami Id:</strong> "
             + str(data_ami_id)
             + "</p>"
