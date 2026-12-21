@@ -5,11 +5,13 @@ import logging
 import mimetypes
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 import tagulous
 from crum import get_current_user
 from dateutil.relativedelta import relativedelta
 from django.conf import settings
+from django.urls import reverse
 from django.contrib.auth.models import Permission
 from django.db.models import Q
 from django.core.exceptions import ValidationError
@@ -60,6 +62,7 @@ from dojo.transfer_findings.serializers import (
     TransferFindingFindingCreateSerializer,)
 from dojo.finding.serializer import IARecommendationSerializer, FindingBulkUpdateSLAStartDateSerializer
 from dojo.finding.serializer import PrismaEngagementIdentityMigrationSerializer, PrismaFindingTagMigrationSerializer, PrismaTAppCodeEngagementMigrationSerializer
+from dojo.finding.helper import get_reviewers_for_finding
 from dojo.finding.prisma_images_identity import PrismaIdentityMigrationType, search_engine_base_url
 from dojo.tasks import bulk_migrate_prisma_ids_task, migrate_prisma_finding_tags_task, migrate_prisma_tappcode_engagements_task
 from dojo.risk_acceptance.serializers import RiskAcceptanceEmailSerializer
@@ -1922,6 +1925,254 @@ class FindingViewSet(
             {"error": "unsupported method"}, status=status.HTTP_400_BAD_REQUEST,
         )
 
+class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Finding.objects.none()
+    serializer_class = serializers.PeerReviewListSerializer
+    permission_classes = (
+        IsAuthenticated,
+        permissions.UserHasFindingPermission,
+    )
+    pagination_class = _FindingCountPagination
+
+    def get_queryset(self):
+        findings = get_authorized_findings(
+            Permissions.Finding_View,
+        ).filter(
+            under_review=True,
+        ).select_related(
+            "test",
+        ).prefetch_related(
+            "reviewers",
+        )
+
+        if settings.ENABLE_FILTER_FOR_TAG_RED_TEAM:
+            findings = exclude_test_or_finding_with_tag(findings)
+
+        return findings.distinct().order_by("id")
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return serializers.PeerReviewDetailSerializer
+
+        return serializers.PeerReviewListSerializer
+
+    @extend_schema(
+        methods=["PATCH"],
+        request=serializers.PeerReviewAssignmentSerializer,
+        responses={
+            200: serializers.PeerReviewAssignmentResponseSerializer,
+        },
+    )
+    @action(detail=True, methods=["patch"])
+    @transaction.atomic
+    def assign_reviewer(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = serializers.PeerReviewAssignmentSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        reviewers = serializer.validated_data["reviewers"]
+        reason = serializer.validated_data["reason"]
+
+        finding = Finding.objects.select_for_update().get(
+            pk=finding.pk,
+        )
+        self.check_object_permissions(request, finding)
+
+        if not finding.under_review:
+            return Response(
+                {"error": "Finding is not under review."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        authorized_users, _, _ = get_reviewers_for_finding(finding)
+
+        authorized_ids = set(
+            authorized_users.filter(is_active=True)
+            .exclude(pk=request.user.pk)
+            .values_list("id", flat=True)
+        )
+
+        previous_reviewers = set(
+            finding.reviewers.values_list("id", flat=True)
+        )
+        new_reviewers = {user.pk for user in reviewers}
+
+        if not new_reviewers.issubset(authorized_ids):
+            return Response(
+                {"error": "One or more reviewers are not authorized."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if previous_reviewers == new_reviewers:
+            return Response(
+                {"error": "Reviewers have not changed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        finding.reviewers.set(reviewers)
+
+        note = Notes.objects.create(
+            author=request.user,
+            private=True,
+            entry=(
+                "Peer Review reassignment\n"
+                f"Previous reviewers: {sorted(previous_reviewers)}\n"
+                f"New reviewers: {sorted(new_reviewers)}\n"
+                f"Reason: {reason}"
+            ),
+        )
+
+        finding.notes.add(note)
+
+        return Response(
+            {
+                "finding_id": finding.pk,
+                "previous_reviewers": sorted(previous_reviewers),
+                "new_reviewers": sorted(new_reviewers),
+                "changed_by": request.user.pk,
+                "date": note.date,
+                "reason": reason,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        methods=["POST"],
+        request=serializers.PeerReviewCommentSerializer,
+        responses={201: serializers.NoteSerializer},
+    )
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def comments(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = serializers.PeerReviewCommentSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        finding = Finding.objects.select_for_update().get(
+            pk=finding.pk,
+        )
+        self.check_object_permissions(request, finding)
+
+        if not finding.under_review:
+            return Response(
+                {"error": "Finding is not under review."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        note = Notes.objects.create(
+            entry=serializer.validated_data["entry"],
+            author=request.user,
+            private=True,
+        )
+
+        finding.notes.add(note)
+
+        return Response(
+            serializers.NoteSerializer(
+                note,
+                context=self.get_serializer_context(),
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        methods=["POST"],
+        request=serializers.PeerReviewEvidenceSerializer,
+        responses={
+            201: serializers.PeerReviewEvidenceResponseSerializer,
+        },
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        parser_classes=(MultiPartParser,),
+    )
+
+    def evidence(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = serializers.PeerReviewEvidenceSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        files = serializer.validated_data["files"]
+        description = serializer.validated_data.get(
+            "description", "",
+        )
+
+        saved_files = []
+        result = []
+
+        try:
+            with transaction.atomic():
+                finding = Finding.objects.select_for_update().get(
+                    pk=finding.pk,
+                )
+                self.check_object_permissions(request, finding)
+
+                if not finding.under_review:
+                    return Response(
+                        {"error": "Finding is not under review."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                for file in files:
+                    title = f"Review Proof - {uuid4().hex}"
+
+                    evidence = FileUpload(
+                        title=title,
+                        file=file,
+                    )
+                    saved_files.append(evidence)
+                    evidence.save()
+
+                    finding.files.add(evidence)
+
+                    result.append({
+                        "id": evidence.pk,
+                        "title": evidence.title,
+                        "download_url": reverse(
+                            "finding-download-file",
+                            kwargs={
+                                "pk": finding.pk,
+                                "file_id": evidence.pk,
+                            },
+                        ),
+                    })
+
+                note = Notes.objects.create(
+                    author=request.user,
+                    private=True,
+                    entry=(
+                        "Peer Review evidence added\n"
+                        f"Evidence IDs: {[item['id'] for item in result]}\n"
+                        f"Description: {description}"
+                    ),
+                )
+                finding.notes.add(note)
+
+        except Exception:
+            for evidence in saved_files:
+                if evidence.file and evidence.file._committed:
+                    evidence.file.storage.delete(
+                        evidence.file.name,
+                    )
+            raise
+
+        return Response(
+            {
+                "finding_id": finding.pk,
+                "files": result,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 class ComponentViewSet(viewsets.ModelViewSet):
     queryset = Component.objects.none()
