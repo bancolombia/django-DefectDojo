@@ -30,7 +30,6 @@ from dojo.api_v2.views import (
     EngagementViewSet,
     FindingTemplatesViewSet,
     FindingViewSet,
-    PeerReviewViewSet,
     GlobalRoleViewSet,
     ImportLanguagesView,
     ImportScanView,
@@ -165,7 +164,6 @@ v2_api.register(r"engagements", EngagementViewSet, basename="engagement")
 v2_api.register(r"engagement_presets", EngagementPresetsViewset, basename="engagement_presets")
 v2_api.register(r"finding_templates", FindingTemplatesViewSet, basename="finding_template")
 v2_api.register(r"findings", FindingViewSet, basename="finding")
-v2_api.register(r"peer_reviews", PeerReviewViewSet, basename="peer_review")
 v2_api.register(r"global_roles", GlobalRoleViewSet, basename="global_role")
 v2_api.register(r"import-languages", ImportLanguagesView, basename="importlanguages")
 v2_api.register(r"import-scan", ImportScanView, basename="importscan")
