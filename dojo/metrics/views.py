@@ -269,6 +269,7 @@ def metrics_devsecops(request: HttpRequest) -> HttpResponse:
        'user': user,
     })
 
+
 @user_has_role_permission(Permissions.Metrics_Panel_Admin)
 @dojo_ratelimit_view()
 def metrics_panel_admin(request: HttpRequest) -> HttpResponse:

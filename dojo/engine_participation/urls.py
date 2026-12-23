@@ -3,6 +3,11 @@ from dojo.engine_participation import views
 
 urlpatterns = [
     re_path(
+        r"^engine_participation/hc_participations/metrics$",
+        views.hc_participation_metrics,
+        name="hc_participation_metrics",
+    ),
+    re_path(
         r"^engine_participation/hc_participations$",
         views.hc_participations,
         name="hc_participations"

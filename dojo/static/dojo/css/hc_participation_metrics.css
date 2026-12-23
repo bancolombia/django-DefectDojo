@@ -1,0 +1,70 @@
+#hc-metrics-dashboard [hidden] {
+    display: none !important;
+}
+
+.hc-metrics-heading {
+    margin-bottom: 20px;
+}
+
+.hc-metrics-heading h2 {
+    margin-top: 0;
+}
+
+#hc-metrics-filters input.form-control,
+#hc-metrics-filters .bootstrap-select {
+    width: 100% !important;
+}
+
+.hc-metrics-filter-actions #hc-metrics-clear {
+    display: block;
+    margin: 10px auto 0;
+}
+
+.hc-metrics-content {
+    min-width: 0;
+}
+
+.hc-metrics-kpis strong {
+    display: block;
+    font-size: 30px;
+    font-variant-numeric: tabular-nums;
+}
+
+.hc-metrics-kpis span {
+    display: block;
+    color: #555;
+    margin-bottom: 10px;
+}
+
+.hc-metrics-chart {
+    width: 100%;
+    height: 300px;
+}
+
+.hc-metrics-legend {
+    overflow-x: auto;
+}
+
+#hc-metrics-dashboard details {
+    margin-top: 15px;
+}
+
+#hc-metrics-dashboard summary {
+    cursor: pointer;
+    color: #286090;
+}
+
+#hc-metrics-dashboard table {
+    margin-top: 10px;
+}
+
+@media (max-width: 767px) {
+    .hc-metrics-heading .pull-right {
+        float: none !important;
+        margin-bottom: 15px;
+    }
+
+    .hc-metrics-chart {
+        height: 340px;
+    }
+}

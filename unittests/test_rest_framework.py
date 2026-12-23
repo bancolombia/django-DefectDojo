@@ -3216,6 +3216,12 @@ class AnnouncementTest(BaseClass.BaseClassTest):
     def test_create(self):
         self.skipTest("Only one Announcement can exists")
 
+    def test_list_configuration_not_authorized(self):
+        self.skipTest("Announcement endpoint does not use configuration permission flow for list")
+
+    def test_detail_configuration_not_authorized(self):
+        self.skipTest("Announcement endpoint does not use configuration permission flow for detail")
+
 
 class NotificationWebhooksTest(BaseClass.BaseClassTest):
     fixtures = ["dojo_testdata.json"]

@@ -57,6 +57,9 @@ def user_has_permission(user, obj, permission):
     if user.is_superuser:
         return True
 
+    if obj is None:
+        return False
+
     if isinstance(obj, InputScenario):
         return user_has_permission(user, obj.url, permission)
     if isinstance(obj, InputURL):

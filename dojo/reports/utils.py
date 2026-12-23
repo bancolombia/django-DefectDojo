@@ -171,7 +171,7 @@ def configure_values_excel(finding, worksheet, excludes_list, allowed_foreign_ke
     raw_values.append(extract_field_from_text_regex(finding.test.engagement.description, "SYSTEM ENVIRONMENT"))
     raw_values.append(extract_field_from_text_regex(finding.test.engagement.description, "ACCOUNT ID"))
     # classification
-    if "tenable" in tags_value or "prisma" in tags_value:
+    if "tenable" in tags_value or "prisma" in tags_value or "cortex" in tags_value:
         classification = extract_field_from_text_regex(finding.test.engagement.description, "ITEM")
     else:
         classification = extract_field_from_text_regex(finding.test.engagement.product.description, "ITEM")

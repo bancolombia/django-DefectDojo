@@ -1,6 +1,27 @@
 from rest_framework import serializers
 
 from dojo.finding.prisma_images_identity import PrismaIdentityMigrationType
+from dojo.validators import tag_validator
+
+
+class PrismaFindingTagMigrationSerializer(serializers.Serializer):
+    engagement_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, allow_empty=True,
+        help_text="Restrict to these engagement IDs. Omit or send an empty list to include all engagements.",
+    )
+    new_tag = serializers.CharField(
+        max_length=255, allow_blank=False,
+        help_text="Single tag replacing prisma on active findings, for example cortex. Other tags are preserved.",
+    )
+    dry_run = serializers.BooleanField(default=True)
+
+    def validate_new_tag(self, value):
+        value = value.lower()
+        tag_validator(value, exception_class=serializers.ValidationError)
+        if value == "prisma":
+            message = "The new tag must be different from prisma."
+            raise serializers.ValidationError(message)
+        return value
 
 
 class PrismaEngagementIdentityMigrationSerializer(serializers.Serializer):
@@ -18,6 +39,14 @@ class PrismaEngagementIdentityMigrationSerializer(serializers.Serializer):
     )
 
 
+class PrismaTAppCodeEngagementMigrationSerializer(serializers.Serializer):
+    engagement_names = serializers.ListField(
+        child=serializers.CharField(max_length=300, allow_blank=False), allow_empty=False, max_length=100,
+        help_text="Prisma images engagement names (ECR) to split into tappcode-namespace-ECR engagements.",
+    )
+    dry_run = serializers.BooleanField(default=True)
+
+
 class IARecommendationSerializer(serializers.Serializer):
     status = serializers.CharField(required=False)
     data = serializers.JSONField()
@@ -25,8 +54,7 @@ class IARecommendationSerializer(serializers.Serializer):
     def validate_data(self, value):
         if "like_status" in value:
             if (
-                value["like_status"] == True or
-                value["like_status"] == False
+                value["like_status"] in [True, False, None]
             ):
                 return value
         raise serializers.ValidationError("like_status requiered (false or true)")

@@ -18,7 +18,6 @@ from dojo.group.queries import get_users_for_group, get_users_for_group_by_role
 from dojo.authorization.roles_permissions import Permissions
 from dojo.templatetags.authorization_tags import is_in_group
 from dojo.importers.auto_create_context import AutoCreateContextManager
-from dojo.engine_tools.helpers import Constants
 from dojo.api_v2.long_risk_acceptance.models import RiskAcceptanceEngagement, RiskAcceptanceEngagementEconomicImpact
 from dojo.models import (
     Cred_Mapping,
@@ -382,7 +381,7 @@ class UserHasEngagementPermission(permissions.BasePermission):
 class UserHasRiskAcceptancePermission(permissions.BasePermission):
     # Permission checks for related objects (like notes or metadata) can be moved
     # into a seperate class, when the legacy authorization will be removed.
-    path_risk_acceptance_post = re.compile(r"^/api/v2/risk_acceptances/$")
+    path_risk_acceptance_post = re.compile(r"^/api/v2/risk_acceptance/$")
     path_risk_acceptance = re.compile(r"^/api/v2/risk_acceptance/\d+/$")
     path_risk_acceptance_bulk = re.compile(r"^/api/v2/risk_acceptance/\d+/accept_bulk/$")
 
@@ -405,7 +404,7 @@ class UserHasRiskAcceptancePermission(permissions.BasePermission):
                     return check_field_permissions(request, Risk_Acceptance, "risk_acceptance")
             else:
                 return check_post_permission(
-                    request, Product, "product", Permissions.Risk_Acceptance,
+                    request, Finding, "accepted_findings", Permissions.Risk_Acceptance,
                 )
         return True
 
@@ -1533,4 +1532,28 @@ class UserHasIaRecommendationPermission(permissions.BasePermission):
                 "engagement",
                 Permissions.Engagement_View,
             )
+        return True
+
+class UserHasAnnouncementPermission(permissions.BasePermission):
+    path_announcements_post = re.compile(r"^/api/v2/announcements/$")
+    path_announcements = re.compile(r"^/api/v2/announcements/\d+/$")
+
+    def has_permission(self, request, view):
+        if (
+            request.method == "POST"
+            and UserHasAnnouncementPermission.path_announcements_post.match(request.path)
+        ):
+            # Create does not have an instance yet, so we validate global add permission.
+            return user_has_global_permission(request.user, Permissions.Announcement_Add)
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        if not UserHasAnnouncementPermission.path_announcements.match(request.path) and request.method == "GET":
+            return True
+
+        if UserHasAnnouncementPermission.path_announcements.match(request.path):
+            if request.method in ["PATCH", "PUT"]:
+                return user_has_global_permission(request.user, Permissions.Announcement_Edit)
+            if request.method == "DELETE":
+                return user_has_global_permission(request.user, Permissions.Announcement_Delete)
         return True

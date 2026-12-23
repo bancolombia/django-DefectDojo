@@ -2366,6 +2366,8 @@ def _sync_scan_cycle_logic(engagement, request):
     params = {"provider": provider}
     if provider.lower() == "tenable":
         params["dnsname"] = engagement.name
+        params["tagCategory"] = description_values.get("TAGS CATEGORY")
+        params["tagValue"] = description_values.get("TAGS VALUE")
     else:
         params["typeScan"] = type_scan
         params["repository"] = engagement.name

@@ -159,6 +159,7 @@ class Permissions(IntEnum):
     Metrics_Scan_Cycle = 2711  
     Ia_Metrics = 2712
     Metrics_Input_Flow = 2713
+    Sync_Scan_Cycle = 2714
 
     Transfer_Finding_View = 2801
     Transfer_Finding_Edit = 2802
@@ -202,7 +203,7 @@ class Permissions(IntEnum):
     Long_Risk_Acceptance_Rule_Eng_Delete = 6003
     Long_Risk_Acceptance_Rule_Eng_View = 6004
 
-    
+   
     Input_Flow_Add = 7001
     Input_Flow_Edit = 7002
     Input_Flow_Delete = 7003
@@ -212,6 +213,12 @@ class Permissions(IntEnum):
     Long_Risk_Acceptance_Impact_Economic_Edit = 8002
     Long_Risk_Acceptance_Impact_Economic_Delete = 8003
     Long_Risk_Acceptance_Impact_Economic_View = 8004
+
+    Announcement_Add = 9001 
+    Announcement_View = 9002
+    Announcement_Edit = 9003
+    Announcement_Delete = 9004
+
     
     @classmethod
     def has_value(cls, value):
@@ -360,6 +367,16 @@ class Permissions(IntEnum):
             Permissions.Product_View,
             Permissions.Product_Edit,
             Permissions.Product_Delete,
+            Permissions.Engagement_View,
+            Permissions.Component_View,
+            Permissions.Long_Risk_Acceptance_Eng_View,
+            Permissions.Long_Risk_Acceptance_Impact_Economic_Add,
+            Permissions.Transfer_Finding_Add,
+            Permissions.Transfer_Finding_Finding_View,
+            Permissions.Transfer_Finding_View,
+            Permissions.Endpoint_View,
+            Permissions.Product_API_Scan_Configuration_View,
+            Permissions.Sync_Scan_Cycle,
         }
 
     @classmethod
@@ -446,6 +463,15 @@ class Permissions(IntEnum):
             Permissions.Credential_Delete,
         }
 
+    @classmethod
+    def get_announcement_permissions(cls):
+        return {
+            Permissions.Announcement_Add,
+            Permissions.Announcement_View,
+            Permissions.Announcement_Edit,
+            Permissions.Announcement_Delete,
+        }
+
 
 def get_roles_with_permissions():
     return {
@@ -473,7 +499,9 @@ def get_roles_with_permissions():
             Permissions.Finding_Add_Recommendation,
             Permissions.Finding_Remediation_Add,
             Permissions.Long_Risk_Acceptance_Impact_Economic_View,
-            Permissions.Risk_Acceptance_Send_Email
+            Permissions.Risk_Acceptance_Send_Email,
+            Permissions.Announcement_View,
+            Permissions.Input_Flow_View,
         },
         Roles.API_Importer: {
             Permissions.Product_Type_Add,
@@ -510,6 +538,8 @@ def get_roles_with_permissions():
             Permissions.Risk_Acceptance_Bulk,
             Permissions.Risk_Acceptance_Send_Email,
             Permissions.Long_Risk_Acceptance_Eng_View,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
         },
         Roles.Writer: {
             Permissions.Product_Type_View,
@@ -564,6 +594,8 @@ def get_roles_with_permissions():
             Permissions.Input_Flow_Edit,
             Permissions.Input_Flow_View,
             Permissions.Long_Risk_Acceptance_Impact_Economic_View,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
             
         },
         Roles.Maintainer: {
@@ -708,6 +740,11 @@ def get_roles_with_permissions():
             Permissions.Long_Risk_Acceptance_Impact_Economic_Edit,
             Permissions.Long_Risk_Acceptance_Impact_Economic_Delete,
             Permissions.Long_Risk_Acceptance_Impact_Economic_Add,
+            Permissions.Announcement_Add,
+            Permissions.Announcement_View,
+            Permissions.Announcement_Edit,
+            Permissions.Announcement_Delete,
+            Permissions.Sync_Scan_Cycle,
         },
         Roles.Owner: {
             Permissions.Product_Type_Add_Product,
@@ -812,6 +849,8 @@ def get_roles_with_permissions():
             Permissions.Input_Flow_Delete,
             Permissions.Input_Flow_View,
             Permissions.Long_Risk_Acceptance_Impact_Economic_View,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
 
         },
         Roles.Developer: {
@@ -833,7 +872,7 @@ def get_roles_with_permissions():
             Permissions.Product_Tracking_Files_View,
             Permissions.Credential_View,
             Permissions.Risk_Acceptance,
-            Permissions.Risk_Acceptance_Bulk,
+            Permissions.Risk_Acceptance_Add,
             Permissions.Transfer_Finding_Add,
             Permissions.Transfer_Finding_View,
             Permissions.Transfer_Finding_Finding_View,
@@ -856,6 +895,8 @@ def get_roles_with_permissions():
             Permissions.Input_Flow_Add,
             Permissions.Input_Flow_View,
             Permissions.Long_Risk_Acceptance_Impact_Economic_View,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
         },
         Roles.Leader: {
             Permissions.Product_Type_View,
@@ -911,6 +952,8 @@ def get_roles_with_permissions():
             Permissions.Long_Risk_Acceptance_Rule_Eng_Edit,
             Permissions.Long_Risk_Acceptance_Rule_Eng_Delete,
             Permissions.Long_Risk_Acceptance_Rule_Eng_View,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
         },
         Roles.Cibersecurity: {
             Permissions.Product_Type_View,
@@ -956,6 +999,8 @@ def get_roles_with_permissions():
             Permissions.Long_Risk_Acceptance_Impact_Economic_Edit,
             Permissions.Long_Risk_Acceptance_Impact_Economic_Delete,
             Permissions.Long_Risk_Acceptance_Impact_Economic_Add,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
 
         },
         Roles.Risk: {
@@ -1007,6 +1052,8 @@ def get_roles_with_permissions():
             Permissions.Long_Risk_Acceptance_Impact_Economic_Edit,
             Permissions.Long_Risk_Acceptance_Impact_Economic_Delete,
             Permissions.Long_Risk_Acceptance_Impact_Economic_Add,
+            Permissions.Announcement_View,
+            Permissions.Sync_Scan_Cycle,
 
         },
     }

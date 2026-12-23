@@ -1811,7 +1811,7 @@ def clear_finding_review(request, fid):
     # do not allow the user to clear the review.
     role, tag_name = finding_helper.get_group_reviewers_for_finding(finding)
     groups = [f"Reviewers_{role}", f"Reviewers_{tag_name}"]
-    if user in get_users_for_group(groups[0]) | get_users_for_group(groups[1]):
+    if user in get_users_for_group(groups[0], True) | get_users_for_group(groups[1], True):
        pass 
     elif user != finding.review_requested_by and user not in finding.reviewers.all():
         raise PermissionDenied

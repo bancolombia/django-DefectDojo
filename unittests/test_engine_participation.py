@@ -2,14 +2,20 @@
 Tests for HC (Hacking Continuo) Participation module.
 """
 import datetime
+from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase, override_settings, Client
+from django.core.exceptions import PermissionDenied
+from django.test import RequestFactory
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 from unittest.mock import patch, MagicMock
 
 from dojo.models import (
     Product,
+    Product_Type,
+    SLA_Configuration,
     GeneralSettings,
     Dojo_User,
 )
@@ -19,6 +25,7 @@ from dojo.engine_participation.models import (
     HCParticipationLog,
 )
 from dojo.engine_participation.filters import HCParticipationFilter
+from dojo.engine_participation.views import hc_participation_metrics
 from dojo.engine_participation.forms import HCManualPostulationForm
 from dojo.engine_participation.helpers import (
     run_hc_participation_evaluation,
@@ -82,6 +89,301 @@ def _set_manual_postulation_criteria_for_test(criteria: list[str]) -> None:
         },
     )
     _clear_general_setting_cache("HC_MANUAL_POSTULATION_CRITERIA")
+
+
+@override_settings(USE_CACHE_REDIS=False, TIME_ZONE="America/Bogota", USE_TZ=True)
+class HCParticipationMetricsAPIViewTest(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = Dojo_User.objects.create_user(username="hc_metrics_admin", is_superuser=True, is_staff=True)
+        self.client.force_authenticate(self.admin)
+        self.product = Product.objects.create(
+            name="HC metrics product",
+            prod_type=Product_Type.objects.create(name="HC metrics type"),
+            sla_configuration=SLA_Configuration.objects.create(name="HC metrics SLA"),
+        )
+        self.url = reverse("api_hc_metrics")
+        _set_available_approvals_for_test(-2)
+        self.addCleanup(timezone.deactivate)
+        timezone.activate("America/Bogota")
+
+    def _request(self, created_at, **kwargs):
+        values = {"product": self.product, "recommendation": "postulated", "status": "Pending"}
+        values.update(kwargs)
+        participation = HCParticipation.objects.create(**values)
+        HCParticipation.objects.filter(pk=participation.pk).update(
+            create_date=datetime.datetime.fromisoformat(created_at),
+        )
+        return participation
+
+    def _log(self, participation, previous_status, current_status, changed_at):
+        event = HCParticipationLog.objects.create(
+            hc_participation=participation,
+            changed_by=self.admin,
+            previous_status=previous_status,
+            current_status=current_status,
+        )
+        HCParticipationLog.objects.filter(pk=event.pk).update(
+            changed_at=datetime.datetime.fromisoformat(changed_at),
+        )
+
+    def test_cohort_dates_are_inclusive_in_application_timezone_and_read_only(self):
+        ingress = self._request("2026-11-01T00:00:00-05:00", status="Approved")
+        self._request("2026-11-30T23:59:59-05:00", recommendation="already_in_hc", status="Reviewed")
+        self._request("2026-12-01T00:00:00-05:00", status="Approved")
+        self._log(ingress, "Pending", "Reviewed", "2026-11-02T00:00:00-05:00")
+        self._log(ingress, "Reviewed", "Approved", "2026-12-01T00:00:00-05:00")
+        before = list(HCParticipation.objects.order_by("pk").values())
+        settings_before = list(GeneralSettings.objects.order_by("pk").values())
+
+        response = self.client.post(self.url, {"date_from": "2026-11-01", "date_to": "2026-11-30"}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data["data"]
+        self.assertEqual(data["summary"]["requests"], 2)
+        self.assertEqual(data["summary"]["products"], 1)
+        self.assertEqual(data["summary"]["ingress_approved"], 1)
+        self.assertEqual(data["summary"]["removal_selected_pending"], 1)
+        self.assertEqual([row["period"] for row in data["series"]["cohort"]], ["2026-11-01"])
+        self.assertEqual(data["series"]["cohort"][0]["requests"], 2)
+        self.assertEqual(data["series"]["cohort"][0]["ingress_approved"], 1)
+        self.assertEqual(data["series"]["activity"][0]["ingress_reviewed"], 1)
+        self.assertEqual(data["activity"]["ingress_approved"], 0)
+        self.assertEqual(data["timings"]["ingress"]["review_to_approval"]["median_days"], 29)
+        self.assertEqual(data["current_snapshot"]["available_approvals"], -2)
+        self.assertEqual(data["current_snapshot"]["overcommitted_approvals"], 2)
+        self.assertEqual(list(HCParticipation.objects.order_by("pk").values()), before)
+        self.assertEqual(list(GeneralSettings.objects.order_by("pk").values()), settings_before)
+        self.assertEqual(HCParticipationLog.objects.count(), 2)
+
+    def test_activity_counts_events_and_unique_requests_and_pairs_reopenings(self):
+        participation = self._request("2026-10-01T00:00:00-05:00", status="Approved")
+        for previous, current, date in (
+            ("Pending", "Reviewed", "2026-11-02"),
+            ("Reviewed", "Approved", "2026-11-03"),
+            ("Approved", "Pending", "2026-11-04"),
+            ("Pending", "Reviewed", "2026-11-05"),
+            ("Reviewed", "Approved", "2026-11-09"),
+        ):
+            self._log(participation, previous, current, date + "T00:00:00-05:00")
+        self._request("2026-11-05T00:00:00-05:00")
+
+        response = self.client.post(self.url, {
+            "date_from": "2026-11-03", "date_to": "2026-11-09",
+        }, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data["data"]
+        self.assertEqual(data["summary"]["requests"], 1)
+        self.assertEqual(data["summary"]["ingress_approved"], 0)
+        self.assertEqual(data["activity"]["events"], 4)
+        self.assertEqual(data["activity"]["requests"], 1)
+        self.assertEqual(data["activity"]["ingress_approved"], 2)
+        self.assertEqual(data["activity"]["returned_to_pending"], 1)
+        self.assertEqual(sum(row["events"] for row in data["series"]["activity"]), 4)
+        self.assertEqual(data["series"]["cohort"][0]["requests"], 1)
+        self.assertEqual(data["timings"]["ingress"]["review_to_approval"]["samples"], 0)
+        all_data = self.client.post(self.url, {}, format="json").data["data"]
+        self.assertEqual(all_data["timings"]["ingress"]["review_to_approval"], {
+            "samples": 2, "median_days": 2.5, "p90_days": 3.7,
+        })
+        self.assertEqual(all_data["timings"]["ingress"]["creation_to_review"]["samples"], 2)
+        self.assertEqual([row["period"] for row in all_data["series"]["cohort"]], ["2026-10-01", "2026-11-01"])
+
+    def test_activity_only_window_keeps_monthly_events_and_respects_timezone_boundaries(self):
+        participation = self._request("2026-10-31T23:59:59-05:00", status="Approved")
+        for previous, current, date in (
+            ("Pending", "Reviewed", "2026-11-01T00:00:00-05:00"),
+            ("Reviewed", "Approved", "2026-11-30T23:59:59-05:00"),
+            ("Approved", "Pending", "2026-12-01T00:00:00-05:00"),
+        ):
+            self._log(participation, previous, current, date)
+
+        data = self.client.post(self.url, {
+            "date_from": "2026-11-01", "date_to": "2026-11-30",
+        }, format="json").data["data"]
+
+        self.assertEqual(data["summary"]["requests"], 0)
+        self.assertEqual(data["series"]["cohort"], [])
+        self.assertEqual(data["activity"]["events"], 2)
+        self.assertEqual(data["activity"]["requests"], 1)
+        self.assertEqual(data["activity"]["returned_to_pending"], 0)
+        self.assertEqual(len(data["series"]["activity"]), 1)
+        self.assertEqual(data["series"]["activity"][0]["period"], "2026-11-01")
+        self.assertEqual(data["series"]["activity"][0]["events"], 2)
+        self.assertEqual(data["current_snapshot"]["available_approvals"], -2)
+
+    def test_arrivals_criteria_and_current_snapshot_are_not_historical_preselection(self):
+        self._request("2026-11-01T00:00:00-05:00", security_posture_data={
+            "is_prioritized_for_hc": True, "is_preselected_for_hc": True,
+        })
+        self._request("2026-11-02T00:00:00-05:00", recommendation="postulated_manually", security_posture_data={
+            "manual_postulation_criteria": ["internet", "internet", None],
+            "ingress_confirmation_criteria_checked": ["critical"],
+        })
+        self._request("2026-11-03T00:00:00-05:00", security_posture_data=["legacy"])
+        self._request("2026-10-01T00:00:00-05:00", security_posture_data={"is_preselected_for_hc": True})
+        _set_current_execution_started_at_for_test(datetime.datetime.fromisoformat("2026-11-01T00:00:00-05:00"))
+
+        data = self.client.post(self.url, {"date_from": "2026-11-02", "date_to": "2026-11-03"}, format="json").data["data"]
+
+        self.assertEqual(data["summary"]["requests"], 2)
+        self.assertEqual(data["summary"]["automatic_postulations"], 1)
+        self.assertEqual(data["summary"]["manual_postulations"], 1)
+        self.assertEqual(data["summary"]["preselected_pending"], 0)
+        self.assertEqual(data["current_snapshot"]["preselected_pending"], 1)
+        self.assertEqual(data["current_snapshot"]["carried_over_ingress"], 1)
+        self.assertEqual(data["criteria"]["manual_postulation"], [{"criterion": "internet", "requests": 1}])
+        self.assertEqual(data["criteria"]["ingress_confirmation"], [{"criterion": "critical", "requests": 1}])
+        all_data = self.client.post(self.url, {"date_from": "2026-11-01"}, format="json").data["data"]
+        self.assertEqual(all_data["summary"]["carried_over_ingress"], 1)
+        self.assertEqual(all_data["summary"]["automatic_postulations"], 1)
+
+    def test_filters_apply_to_both_monthly_perspectives(self):
+        selected = self._request(
+            "2026-11-01T12:00:00-05:00",
+            recommendation="postulated_manually", status="Reviewed", business_criticality="high",
+        )
+        excluded = self._request("2026-11-02T12:00:00-05:00", business_criticality="low")
+        for participation in (selected, excluded):
+            self._log(participation, "Pending", "Reviewed", "2026-12-02T12:00:00-05:00")
+        filters = {
+            "recommendation": "postulated_manually", "status": "Reviewed", "business_criticality": "high",
+            "product_type": self.product.prod_type_id,
+        }
+        response = self.client.post(self.url, filters, format="json")
+        self.assertEqual(response.status_code, 200)
+        data = response.data["data"]
+        self.assertEqual(data["summary"]["requests"], 1)
+        self.assertEqual(data["series"]["cohort"][0]["period"], "2026-11-01")
+        self.assertEqual(data["series"]["activity"][0]["period"], "2026-12-01")
+        self.assertEqual(data["activity"]["events"], 1)
+        self.assertEqual(data["distributions"]["business_criticality"], [
+            {"business_criticality": "high", "requests": 1, "products": 1},
+        ])
+        empty = self.client.post(self.url, {"product_type": 2147483647}, format="json").data["data"]
+        self.assertEqual(empty["summary"]["requests"], 0)
+        self.assertEqual(empty["activity"]["events"], 0)
+
+    def test_rejection_with_reviewed_at_does_not_count_as_review_event(self):
+        participation = self._request(
+            "2026-11-01T12:00:00-05:00", status="Rejected", reviewed_at=timezone.now(),
+        )
+        self._log(participation, "Pending", "Rejected", "2026-11-02T12:00:00-05:00")
+
+        data = self.client.post(self.url, {}, format="json").data["data"]
+
+        self.assertEqual(data["summary"]["ingress_not_approved"], 1)
+        self.assertEqual(data["activity"]["ingress_reviewed"], 0)
+        self.assertEqual(data["timings"]["ingress"]["creation_to_review"], {
+            "samples": 0, "median_days": None, "p90_days": None,
+        })
+
+    def test_aging_and_empty_results(self):
+        now = datetime.datetime.fromisoformat("2026-11-30T12:00:00-05:00")
+        self._request("2026-11-29T12:00:00-05:00")
+        self._request("2026-11-10T12:00:00-05:00", status="Reviewed")
+        with patch("dojo.engine_participation.metrics.timezone.now", return_value=now):
+            data = self.client.post(self.url, {}, format="json").data["data"]
+        self.assertEqual(data["aging"]["Pending"]["up_to_7_days"], 1)
+        self.assertEqual(data["aging"]["Reviewed"]["over_15_to_30_days"], 1)
+        empty = self.client.post(self.url, {"date_to": "2026-01-01"}, format="json").data["data"]
+        self.assertEqual(empty["summary"]["requests"], 0)
+        self.assertEqual(empty["activity"]["events"], 0)
+        self.assertEqual(empty["series"], {"cohort": [], "activity": []})
+        self.assertEqual(empty["timings"]["ingress"]["review_to_approval"]["median_days"], None)
+
+    def test_invalid_filters_are_rejected(self):
+        for params in (
+            {"date_from": "invalid"}, {"date_from": "2026-12-01", "date_to": "2026-11-01"},
+            {"date_basis": "execution"}, {"group_by": "year"}, {"status": "Unknown"},
+            {"date_basis": "cohort"}, {"date_basis": "activity"}, {"group_by": "month"},
+            {"recommendation": "Unknown"}, {"business_criticality": "Unknown"},
+            {"product_type": 0}, {"date_form": "2026-11-01"},
+            {"status": ["Pending", "Reviewed"]},
+            {"date_from": None}, {"date_from": ""},
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(self.client.post(self.url, params, format="json").status_code, 400)
+
+    def test_authentication_metrics_permission_and_post_only_method(self):
+        self.assertIn(APIClient().post(self.url, {}, format="json").status_code, (401, 403))
+        regular_user = Dojo_User.objects.create_user(username="hc_metrics_reader")
+        self.client.force_authenticate(regular_user)
+        self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 403)
+        token, _created = Token.objects.get_or_create(user=self.admin)
+        token_client = APIClient()
+        token_client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.assertEqual(token_client.post(self.url, {}, format="json").status_code, 200)
+        self.assertEqual(token_client.get(self.url).status_code, 405)
+
+    def test_payload_must_be_a_json_object(self):
+        for payload in ('[]', '"cohort"', '42', 'null', '{"date_from":'):
+            with self.subTest(payload=payload):
+                response = self.client.post(self.url, payload, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.post(self.url, {"status": "Pending"}).status_code, 415)
+
+    def test_query_parameters_are_rejected_instead_of_ignoring_filters(self):
+        response = self.client.post(self.url + "?status=Pending", {}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_dashboard_session_post_requires_csrf_token(self):
+        client = APIClient(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        page = client.get(reverse("hc_participation_metrics"))
+        csrf_token = str(page.context["csrf_token"])
+        self.assertContains(page, f'data-csrf-token="{csrf_token}"')
+        self.assertEqual(client.post(self.url, {}, format="json").status_code, 403)
+        response = client.post(self.url, {}, format="json", HTTP_X_CSRFTOKEN=csrf_token)
+        self.assertEqual(response.status_code, 200)
+
+    def test_ingress_rejections_are_not_removal_continuities(self):
+        for recommendation in ("postulated", "already_in_hc"):
+            for state in ("Approved", "Rejected"):
+                participation = self._request(
+                    "2026-11-01T00:00:00-05:00", recommendation=recommendation, status=state,
+                )
+                self._log(participation, "Reviewed", state, "2026-11-02T00:00:00-05:00")
+
+        data = self.client.post(self.url, {}, format="json").json()["data"]
+
+        self.assertEqual(data["summary"]["ingress_approved"], 1)
+        self.assertEqual(data["summary"]["removal_approved"], 1)
+        self.assertEqual(data["summary"]["ingress_not_approved"], 1)
+        self.assertEqual(data["summary"]["continuities"], 1)
+        self.assertEqual(data["summary"]["participants_identified"], 1)
+        self.assertEqual(data["activity"]["ingress_rejected"], 1)
+        self.assertEqual(data["activity"]["removal_rejected"], 1)
+        self.assertEqual(data["timings"]["ingress"]["review_to_approval"]["samples"], 0)
+
+    def test_dashboard_renders_for_authorized_session_and_is_linked_from_module(self):
+        client = Client()
+        client.force_login(self.admin)
+
+        response = client.get(reverse("hc_participation_metrics"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "dojo/hc_participation/metrics.html")
+        self.assertContains(response, f'data-endpoint="{self.url}"')
+        self.assertNotContains(response, 'name="date_basis"')
+        self.assertNotContains(response, 'name="group_by"')
+        self.assertContains(response, 'name="product_type"')
+        self.assertContains(response, 'id="hc-series-chart"')
+        self.assertContains(response, 'id="hc-activity-series-chart"')
+        self.assertContains(response, 'id="hc-current-capacity"')
+        listing = client.get(reverse("hc_participations"))
+        self.assertContains(listing, f'href="{reverse("hc_participation_metrics")}"')
+
+    def test_dashboard_reuses_api_permission_and_rejects_writes(self):
+        for user in (AnonymousUser(), Dojo_User.objects.create_user(username="hc_dashboard_reader")):
+            request = RequestFactory().get(reverse("hc_participation_metrics"))
+            request.user = user
+            with self.subTest(user=user), self.assertRaises(PermissionDenied):
+                hc_participation_metrics(request)
+        client = Client()
+        client.force_login(self.admin)
+        self.assertEqual(client.post(reverse("hc_participation_metrics")).status_code, 405)
 
 
 class HCParticipationModelTest(TestCase):
