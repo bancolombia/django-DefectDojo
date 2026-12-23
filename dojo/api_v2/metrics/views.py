@@ -1,33 +1,67 @@
 import logging
 from collections import OrderedDict
-from rest_framework.generics import GenericAPIView
-from dojo.api_v2.utils import http_response
-from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.pagination import LimitOffsetPagination
+
 from django.core.cache import cache
 from django.db.models import Exists, OuterRef, Q
-from dojo.api_v2.metrics.serializers import (
-    MetricsIARecommendationSerializers,
-    MetricsDevicesWithoutFindingsFilterSerializer,
-    MetricsDevicesWithoutFindingsSerializer,
-)
-from dojo.api_v2.api_error import ApiError
-from dojo.api_v2.metrics.helper import (
-    get_metrics_ia_recommendation,
-    apply_filter)
-from dojo.models import Engagement, Finding
 from drf_spectacular.utils import (
     extend_schema,
 )
+from rest_framework import status
+from rest_framework.generics import GenericAPIView
+from rest_framework.pagination import LimitOffsetPagination
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
 from dojo.api_v2 import (
     permissions,
 )
+from dojo.api_v2.api_error import ApiError
+from dojo.api_v2.metrics.helper import apply_filter, get_finding_type_metrics, get_metrics_ia_recommendation
+from dojo.api_v2.metrics.serializers import (
+    FindingTypeMetricsFilterSerializer,
+    FindingTypeMetricsSerializer,
+    MetricsDevicesWithoutFindingsFilterSerializer,
+    MetricsDevicesWithoutFindingsSerializer,
+    MetricsIARecommendationSerializers,
+)
+from dojo.api_v2.utils import http_response
+from dojo.authorization.roles_permissions import Permissions
+from dojo.finding.queries import get_authorized_findings
+from dojo.models import Engagement, Finding
+
 logger = logging.getLogger(__name__)
 
 METRICS_DEVICE_PROVIDERS = ("TENABLE", "SERVERLESS", "IMAGES")
+
+
+class FindingTypeMetricsApiView(GenericAPIView):
+    permission_classes = (IsAuthenticated,)
+    serializer_class = FindingTypeMetricsFilterSerializer
+
+    @extend_schema(
+        summary="Active findings by type and severity",
+        description=(
+            "Counts authorized active, non-duplicate findings. Type is extracted "
+            "from Twistlock Image Scan descriptions; other or missing types are "
+            "reported as Sin Type. Percentages use the complete filtered total."
+        ),
+        parameters=[FindingTypeMetricsFilterSerializer],
+        responses={status.HTTP_200_OK: FindingTypeMetricsSerializer},
+    )
+    def get(self, request):
+        unsupported = set(request.query_params) - set(self.serializer_class().fields)
+        if unsupported:
+            return http_response.bad_request(
+                message="Unsupported query parameters",
+                data={"unsupported": sorted(unsupported)},
+            )
+
+        filters = self.get_serializer(data=request.query_params)
+        filters.is_valid(raise_exception=True)
+        findings = get_authorized_findings(Permissions.Finding_View, user=request.user)
+        result = get_finding_type_metrics(findings, filters.validated_data)
+        return Response(FindingTypeMetricsSerializer(result).data)
 
 
 class MetricIARecommendationApiView(
