@@ -176,7 +176,7 @@ uWSGI==2.0.31
 vcrpy==9.4.2
 vcrpy-unittest==0.1.7
 vine==5.1.0
-vobject==0.9.12
+vobject==0.9.13
 vulners==4.6.1
 watchdog==7.1.1
 wcwidth==0.9.6
