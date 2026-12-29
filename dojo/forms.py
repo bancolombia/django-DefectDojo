@@ -2419,6 +2419,14 @@ class DefectFindingForm(forms.ModelForm):
 
 
 class ClearFindingReviewForm(forms.ModelForm):
+    RETEST_STATUS_CHOICES = (
+        ("active", "Active"),
+        ("is_mitigated", "Mitigated"),
+        ("duplicate", "Duplicate"),
+        ("false_p", "False Positive"),
+        ("out_of_scope", "Out of Scope"),
+    )
+
     entry = forms.CharField(
         required=True, max_length=2400,
         help_text="Please provide a message.",
@@ -2445,9 +2453,67 @@ class ClearFindingReviewForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+        self.is_retest = (
+            self.instance.pk is not None
+            and helper_f.is_retest_finding(self.instance)
+        )
+
+        if self.is_retest:
+            for field in self.Meta.fields:
+                self.fields.pop(field)
+
+            self.fields["retest_status"] = forms.ChoiceField(
+                choices=self.RETEST_STATUS_CHOICES,
+                widget=forms.RadioSelect,
+                required=True,
+                label="Status",
+                help_text="Select the result of the Retest.",
+            )
+
+            self.order_fields(["retest_status", "entry", "proof_file"])
+
         if disclaimer := get_system_setting("disclaimer_notes"):
             self.disclaimer = disclaimer.strip()
 
+    def clean_retest_status(self):
+        status = self.cleaned_data["retest_status"]
+
+        if hasattr(self.data, "getlist"):
+            values = self.data.getlist(
+                self.add_prefix("retest_status")
+            )
+
+            if len(values) != 1:
+                raise forms.ValidationError(
+                    "Select only one Retest status."
+                )
+
+        return status
+
+    def save(self, commit=True):
+        if not self.is_retest:
+            return super().save(commit=commit)
+
+        finding = super().save(commit=False)
+        status = self.cleaned_data["retest_status"]
+
+        finding.active = status == "active"
+        finding.verified = status in ("active", "is_mitigated")
+        finding.is_mitigated = status in (
+            "is_mitigated",
+            "false_p",
+            "out_of_scope",
+        )
+        finding.duplicate = status == "duplicate"
+        finding.false_p = status == "false_p"
+        finding.out_of_scope = status == "out_of_scope"
+
+        if commit:
+            finding.save()
+            self.save_m2m()
+
+        return finding
 
 class ReviewFindingForm(forms.Form):
     findings_review = forms.ModelMultipleChoiceField(
