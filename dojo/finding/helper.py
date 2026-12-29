@@ -963,6 +963,10 @@ def bulk_edit_finding(findings, *args, **kwargs):
             detail=str(f"Error editing finding bulk: {str(e)}"))
     return True
 
+def is_retest_finding(finding):
+    """Identify findings that require a retest based on their tag."""
+    return finding.tags.filter(name="devsecops_hacker").exists()
+
 def get_group_reviewers_for_finding(finding):
     """Get the role and tag name for group reviewers based on finding tags."""
     role = ""

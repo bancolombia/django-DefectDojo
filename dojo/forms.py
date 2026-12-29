@@ -2495,13 +2495,24 @@ class ReviewFindingForm(forms.Form):
         finding = kwargs.pop("finding", None)
         user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
+        self.is_retest = (
+            finding is not None
+            and helper_f.is_retest_finding(finding)
+        )
+
+        if self.is_retest:
+            self.fields["findings_review"].widget.allow_multiple_selected = False
+            self.fields["findings_review"].label = "Select Finding to Review"
         # Get the list of users
-        if finding is not None:
+        if self.is_retest:
+            users = get_users_for_group(
+                "Reviewers_devsecops_hacker",
+                clear_review=True
+            ).filter(is_active=True)
+        elif finding is not None:
             users, __, __ = helper_f.get_reviewers_for_finding(finding)
         else:
-            users = get_authorized_users(Permissions.Finding_Edit).filter(
-                is_active=True
-            )
+            users = get_authorized_users(Permissions.Finding_Edit).filter(is_active=True)
         self.fields['findings_review'].queryset = get_authorized_findings(Permissions.Finding_View)
         # Remove the current user
         if user is not None:
@@ -2510,6 +2521,17 @@ class ReviewFindingForm(forms.Form):
         self.reviewer_queryset = users
         # Set the users in the form
         self.fields["reviewers"].choices = self._get_choices(self.reviewer_queryset)
+        if self.is_retest:
+            self.fields["reviewers"].initial = list(
+                self.reviewer_queryset.values_list("id", flat=True)
+            )
+            self.fields["reviewers"].disabled = True
+            self.fields["allow_all_reviewers"].widget = forms.HiddenInput()
+            self.fields["allow_all_reviewers"].initial = False
+            self.fields["entry"].widget.attrs["placeholder"] = "Solución de la vulnerabilidad"
+            self.fields["entry"].help_text = "Solución de la vulnerabilidad"
+            self.fields["proof_file"].widget.attrs["accept"] += ",.json"
+            self.fields["proof_file"].help_text += " JSON files are also accepted."
         if disclaimer := get_system_setting("disclaimer_notes"):
             self.disclaimer = disclaimer.strip()
 
@@ -2526,10 +2548,27 @@ class ReviewFindingForm(forms.Form):
             raise ValidationError(msg)
         return cleaned_data
 
+    def clean_findings_review(self):
+        findings = self.cleaned_data["findings_review"]
+
+        if self.is_retest and findings.count() != 1:
+            raise ValidationError(
+                "Only one finding can be selected for retest."
+            )
+
+        return findings
+
     def clean_proof_file(self):
         file = self.cleaned_data.get("proof_file")
+
         if file is not None:
-            validate_type_file(file, [".jpg", ".png", ".pdf", ".mp4", ".webm", ".avi", ".mov", ".mkv"])
+            allowed_exts = [".jpg", ".png", ".pdf", ".mp4", ".webm", ".avi", ".mov", ".mkv"]
+
+            if self.is_retest:
+                allowed_exts.append(".json")
+
+            validate_type_file(file, allowed_exts)
+
         return file
 
     class Meta:

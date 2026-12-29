@@ -15,8 +15,10 @@ from azure.devops.v7_1.work.models import TeamContext
 from azure.devops.v7_0.work_item_tracking.models import JsonPatchOperation, Wiql
 from django.conf import settings
 from msrest.authentication import BasicAuthentication
+from pathlib import Path
+from django.utils.html import format_html
 
-from dojo.models import GeneralSettings, Dojo_User, Finding
+from dojo.models import GeneralSettings, Dojo_User, Finding, FileUpload
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +239,59 @@ class AzureDevOpsWorkItemHelper:
             f"Problem description: {description}"
         )
 
+    def _get_description_retest(self, user, finding, description):
+        findings = Finding.objects.filter(id__in=finding)
+        product = get_product(findings[0])
+        user_name = f"{user.username} <{user.email}>"
+        finding_ids = ", ".join(str(f.id) for f in findings)
+
+        return format_html(
+            "<b>User requesting the advice:</b> {}<br>"
+            "<b>EVC:</b> {}<br>"
+            "<b>CELULA:</b> {}<br>"
+            "<b>Product:</b> {}<br>"
+            "<b>Findings:</b> {}<br><br>"
+            "<b>Descripción de la solución:</b><br>"
+            "<div style='white-space: pre-wrap;'>{}</div>",
+            user_name,
+            product.prod_type.name,
+            extract_field_from_text_regex(
+                product.description, "AREA RESPONSABLE TI"
+            ),
+            product.name,
+            finding_ids,
+            description,
+        )
+
+    def _attach_retest_evidence(self, wit_client, work_item_id, file_id):
+        if not file_id:
+            return
+
+        evidence = FileUpload.objects.get(id=file_id)
+
+        with evidence.file.open("rb") as file:
+            attachment = wit_client.create_attachment(
+                upload_stream=file,
+                project=self._project,
+                file_name=Path(evidence.file.name).name,
+            )
+
+        patch_doc = [
+            JsonPatchOperation(
+                op="add",
+                path="/relations/-",
+                value={
+                    "rel": "AttachedFile",
+                    "url": attachment.url,
+                },
+            ),
+        ]
+
+        wit_client.update_work_item(
+            document=patch_doc,
+            id=work_item_id,
+            project=self._project,
+        )
 
     def get_or_create_work_item(
         self,
@@ -245,17 +300,25 @@ class AzureDevOpsWorkItemHelper:
         user,
         evidence_and_image,
         finding,
-
+        is_retest=False,
     ):
         target_type = self._work_item_type
-        evidence_and_image = evidence_and_image if evidence_and_image else "Not file input"
+        retest_file_id = None
+        if is_retest:
+            retest_file_id = evidence_and_image
+            evidence_and_image = "Not file input"
+        else:
+            evidence_and_image = evidence_and_image if evidence_and_image else "Not file input"
 
         connection = self._get_connection()
         wit_client = connection.clients.get_work_item_tracking_client()
         work_client = connection.clients.get_work_client()
 
         try:
-            description = self._get_description_DOR(user, finding, description)
+            if is_retest:
+                description = self._get_description_retest(user, finding, description)
+            else:
+                description = self._get_description_DOR(user, finding, description)
             profile_connection = self._get_profile_connection()
             profile_client = profile_connection.clients.get_profile_client()
             me = profile_client.get_profile("me")
@@ -310,6 +373,20 @@ class AzureDevOpsWorkItemHelper:
                     )
                 else:
                     logger.info("Using existing active work item: %s", work_item_id)
+
+                if is_retest:
+                    patch_doc = [
+                        JsonPatchOperation(
+                            op="add", path="/fields/System.Description", value=description,
+                        ),
+                    ]
+                    wit_client.update_work_item(document=patch_doc, id=work_item_id, project=self._project)
+
+                    if retest_file_id:
+                        try:
+                            self._attach_retest_evidence(wit_client, work_item_id, retest_file_id)
+                        except Exception:
+                            logger.exception("Error attaching Retest evidence to work item %s", work_item_id)
                 return str(work_item_id)
 
             logger.info("Creating new %s for support case: %s", target_type, title)
@@ -360,6 +437,20 @@ class AzureDevOpsWorkItemHelper:
                 project=self._project,
                 type=target_type,
             )
+
+            if is_retest and retest_file_id:
+                try:
+                    self._attach_retest_evidence(
+                        wit_client,
+                        new_wi.id,
+                        retest_file_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Error attaching Retest evidence to work item %s",
+                        new_wi.id,
+                    )
+
             logger.info("Created new %s work item: %s", target_type, new_wi.id)
             return str(new_wi.id)
 
@@ -374,7 +465,8 @@ def create_azure_work_item_task(
     description,
     user,
     evidence_and_image,
-    finding_ids
+    finding_ids,
+    is_retest=False,
 ):
     try:
         user_obj = Dojo_User.objects.get(username=user)
@@ -387,6 +479,7 @@ def create_azure_work_item_task(
             user=user_obj,
             evidence_and_image=evidence_and_image,
             finding=finding_ids,
+            is_retest=is_retest,
         )
         if finding_ids and work_item_id:
             findings = Finding.objects.filter(id__in=finding_ids)
