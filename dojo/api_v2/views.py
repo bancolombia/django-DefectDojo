@@ -64,6 +64,10 @@ from dojo.finding.serializer import IARecommendationSerializer, FindingBulkUpdat
 from dojo.finding.serializer import PrismaEngagementIdentityMigrationSerializer, PrismaFindingTagMigrationSerializer, PrismaTAppCodeEngagementMigrationSerializer
 from dojo.finding.helper import get_reviewers_for_finding
 from dojo.finding.prisma_images_identity import PrismaIdentityMigrationType, search_engine_base_url
+from dojo.azure_devops_helper import create_azure_work_item_task
+from dojo.group.queries import get_users_for_group
+from dojo.notifications.helper import create_notification
+from dojo.forms import ClearFindingReviewForm
 from dojo.tasks import bulk_migrate_prisma_ids_task, migrate_prisma_finding_tags_task, migrate_prisma_tappcode_engagements_task
 from dojo.risk_acceptance.serializers import RiskAcceptanceEmailSerializer
 from dojo.authorization.roles_permissions import Permissions
@@ -1987,6 +1991,12 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if finding.tags.filter(name="devsecops_hacker").exists():
+            return Response(
+                {"error": "Retest reviewers cannot be reassigned manually."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         authorized_users, _, _ = get_reviewers_for_finding(finding)
 
         authorized_ids = set(
@@ -2164,6 +2174,591 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
                     evidence.file.storage.delete(
                         evidence.file.name,
                     )
+            raise
+
+        return Response(
+            {
+                "finding_id": finding.pk,
+                "files": result,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+class RetestViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Finding.objects.none()
+    serializer_class = serializers.RetestListSerializer
+    permission_classes = (
+        IsAuthenticated,
+        permissions.UserHasFindingPermission,
+    )
+    pagination_class = _FindingCountPagination
+
+    def check_object_permissions(self, request, obj):
+        if self.action == "request_retest":
+            required_permission = Permissions.Finding_View
+
+        elif self.action == "clear_retest":
+            required_permission = Permissions.Finding_Code_Review
+
+        else:
+            return super().check_object_permissions(request, obj)
+
+        if not user_has_permission(
+            request.user,
+            obj,
+            required_permission,
+        ):
+            self.permission_denied(request)
+
+    def get_queryset(self):
+        findings = get_authorized_findings(
+            Permissions.Finding_View
+        ).filter(
+            tags__name="devsecops_hacker",
+        ).select_related("test").prefetch_related("reviewers")
+
+        if self.action == "request_retest":
+            findings = findings.filter(
+                active=True,
+                duplicate=False,
+                under_review=False,
+            )
+        else:
+            findings = findings.filter(under_review=True)
+
+        if settings.ENABLE_FILTER_FOR_TAG_RED_TEAM:
+            findings = exclude_test_or_finding_with_tag(findings)
+
+        return findings.distinct().order_by("id")
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return serializers.RetestDetailSerializer
+
+        if self.action == "request_retest":
+            return serializers.RetestRequestSerializer
+
+        if self.action == "clear_retest":
+            return serializers.RetestClearSerializer
+
+        return serializers.RetestListSerializer
+
+    @extend_schema(
+        request=serializers.RetestRequestSerializer,
+        responses={200: serializers.RetestDetailSerializer},
+    )
+    @action(detail=True, methods=["post"])
+    def request_retest(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        uploaded_file = None
+
+        try:
+            with transaction.atomic():
+                finding = Finding.objects.select_for_update().get(
+                    pk=finding.pk
+                )
+
+                self.check_object_permissions(request, finding)
+
+                if (
+                    finding.under_review
+                    or not finding.active
+                    or finding.duplicate
+                    or not finding.tags.filter(
+                        name="devsecops_hacker"
+                    ).exists()
+                ):
+                    return Response(
+                        {"error": "Finding is not eligible for Retest."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                reviewers = get_users_for_group(
+                    "Reviewers_devsecops_hacker",
+                    clear_review=True,
+                ).filter(
+                    is_active=True,
+                ).exclude(pk=request.user.pk)
+
+                if not reviewers.exists():
+                    return Response(
+                        {
+                            "error": (
+                                "No authorized Retest reviewers available."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                now = timezone.now()
+                user = request.user
+                entry = serializer.validated_data["entry"]
+                proof_file = serializer.validated_data.get("proof_file")
+
+                new_note = Notes.objects.create(
+                    entry=f"Review Request: {entry}",
+                    private=True,
+                    author=user,
+                    date=now,
+                )
+
+                if proof_file:
+                    uploaded_file = FileUpload(
+                        title=f"Review Proof - {uuid4().hex}",
+                        file=proof_file,
+                    )
+
+                    uploaded_file.save()
+
+                    new_note.entry += (
+                        f"\n\n[Attached File: {uploaded_file.title}]"
+                    )
+                    new_note.save(update_fields=["entry"])
+
+                    finding.files.add(uploaded_file)
+
+                finding.notes.add(new_note)
+
+                finding.active = True
+                finding.verified = False
+                finding.is_mitigated = False
+                finding.under_review = True
+                finding.review_requested_by = user
+                finding.last_reviewed = now
+                finding.last_reviewed_by = user
+
+                finding.reviewers.set(reviewers)
+
+                push_to_jira = False
+                finding_in_group = finding.has_finding_group
+
+                jira_issue_exists = finding.has_jira_issue or (
+                    finding.finding_group
+                    and finding.finding_group.has_jira_issue
+                )
+
+                if jira_issue_exists:
+                    push_to_jira = (
+                        jira_helper.is_push_all_issues(finding)
+                        or jira_helper.get_jira_instance(
+                            finding
+                        ).finding_jira_sync
+                    )
+
+                if push_to_jira and not finding_in_group:
+                    jira_helper.add_comment(
+                        finding, new_note, force_push=True
+                    )
+
+                finding.save(
+                    push_to_jira=push_to_jira and not finding_in_group,
+                    update_fields=[
+                        "active",
+                        "verified",
+                        "is_mitigated",
+                        "under_review",
+                        "review_requested_by",
+                        "last_reviewed",
+                        "last_reviewed_by",
+                    ],
+                )
+
+                if push_to_jira and finding_in_group:
+                    jira_helper.push_to_jira(finding.finding_group)
+
+                groups_validation = GeneralSettings.get_value(
+                    "GROUPS_SECURITY_PEER_REVIEW",
+                    ["Reviewers_Maintainer"],
+                )
+
+                if "Reviewers_devsecops_hacker" in groups_validation:
+                    task_args = (
+                        f"Request Retest {finding.pk}",
+                        entry,
+                        user.username,
+                        uploaded_file.pk if uploaded_file else None,
+                        [finding.pk],
+                        True,
+                    )
+
+                    transaction.on_commit(
+                        lambda: create_azure_work_item_task.apply_async(
+                            args=task_args
+                        ),
+                        robust=True,
+                    )
+
+                reviewers_string = ", ".join(
+                    f"{reviewer} ({reviewer.pk})"
+                    for reviewer in reviewers
+                )
+
+                reviewers_usernames = [
+                    reviewer.username for reviewer in reviewers
+                ]
+
+                transaction.on_commit(
+                    lambda: create_notification(
+                        event="review_requested",
+                        title=(
+                            f"Finding {finding.pk} review requested - "
+                            f"{finding.test.engagement.name}"
+                        ),
+                        subject="Review Requested",
+                        requested_by=user,
+                        note=new_note,
+                        finding=finding,
+                        reviewers=reviewers,
+                        recipients=reviewers_usernames,
+                        description=(
+                            f"User {user.get_full_name()} ({user.pk}) "
+                            f"has requested that user(s) {reviewers_string} "
+                            f'review the finding "{finding.title}":\n\n'
+                            f"{new_note}"
+                        ),
+                        icon="check",
+                        url=reverse(
+                            "view_finding", args=(finding.pk,)
+                        ),
+                    ),
+                    robust=True,
+                )
+
+                response_data = serializers.RetestDetailSerializer(
+                    finding,
+                    context=self.get_serializer_context(),
+                ).data
+
+        except Exception:
+            if (
+                uploaded_file is not None
+                and uploaded_file.file
+                and uploaded_file.file._committed
+            ):
+                uploaded_file.file.storage.delete(
+                    uploaded_file.file.name
+                )
+            raise
+
+        return Response(
+            response_data,
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        request=serializers.RetestClearSerializer,
+        responses={200: serializers.RetestDetailSerializer},
+    )
+    @action(detail=True, methods=["post"])
+    def clear_retest(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        uploaded_file = None
+
+        try:
+            with transaction.atomic():
+                finding = Finding.objects.select_for_update().get(
+                    pk=finding.pk
+                )
+
+                self.check_object_permissions(request, finding)
+
+                if (
+                    not finding.under_review
+                    or not finding.tags.filter(
+                        name="devsecops_hacker"
+                    ).exists()
+                ):
+                    return Response(
+                        {"error": "Finding is not under Retest."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                user = request.user
+
+                authorized_reviewers = get_users_for_group(
+                    "Reviewers_devsecops_hacker",
+                    clear_review=True,
+                )
+
+                if (
+                    not authorized_reviewers.filter(
+                        pk=user.pk
+                    ).exists()
+                    and finding.review_requested_by_id != user.pk
+                    and not finding.reviewers.filter(
+                        pk=user.pk
+                    ).exists()
+                ):
+                    self.permission_denied(request)
+
+                form = ClearFindingReviewForm(
+                    data={
+                        "entry": serializer.validated_data["entry"],
+                        "retest_status": (
+                            serializer.validated_data["retest_status"]
+                        ),
+                    },
+                    files=request.FILES,
+                    instance=finding,
+                )
+
+                if not form.is_valid():
+                    return Response(
+                        form.errors.get_json_data(),
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                now = timezone.now()
+
+                new_note = Notes.objects.create(
+                    entry=f"Review Cleared: {form.cleaned_data['entry']}",
+                    author=user,
+                    date=now,
+                )
+
+                proof_file = form.cleaned_data.get("proof_file")
+
+                if proof_file:
+                    uploaded_file = FileUpload(
+                        title=f"Review Proof - {uuid4().hex}",
+                        file=proof_file,
+                    )
+
+                    uploaded_file.save()
+
+                    new_note.entry += (
+                        f"\n\n[Attached File: {uploaded_file.title}]"
+                    )
+                    new_note.save(update_fields=["entry"])
+
+                    finding.files.add(uploaded_file)
+
+                finding = form.save(commit=False)
+
+                if finding.is_mitigated:
+                    finding.mitigated = now
+                    finding.mitigated_by = user
+
+                finding.under_review = False
+                finding.last_reviewed = now
+                finding.last_reviewed_by = user
+
+                finding.reviewers.clear()
+                finding.notes.add(new_note)
+
+                push_to_jira = False
+                finding_in_group = finding.has_finding_group
+
+                jira_issue_exists = finding.has_jira_issue or (
+                    finding.finding_group
+                    and finding.finding_group.has_jira_issue
+                )
+
+                if jira_issue_exists:
+                    push_to_jira = (
+                        jira_helper.is_push_all_issues(finding)
+                        or jira_helper.get_jira_instance(
+                            finding
+                        ).finding_jira_sync
+                    )
+
+                if push_to_jira and not finding_in_group:
+                    jira_helper.add_comment(
+                        finding, new_note, force_push=True
+                    )
+
+                finding.save(
+                    push_to_jira=push_to_jira and not finding_in_group
+                )
+
+                if push_to_jira and finding_in_group:
+                    jira_helper.push_to_jira(finding.finding_group)
+
+                if finding.review_requested_by_id:
+                    transaction.on_commit(
+                        lambda: create_notification(
+                            event="code_review",
+                            subject="Code Review",
+                            title=(
+                                f"Finding {finding.pk} review completed - "
+                                f"{finding.test.engagement.name}"
+                            ),
+                            new_note=new_note,
+                            finding=finding,
+                            recipients=[
+                                finding.review_requested_by.username
+                            ],
+                            review=user.get_full_name(),
+                            description=(
+                                f"User <review>{user.get_full_name()} "
+                                f"review completed the finding "
+                                f"{finding.title}"
+                            ),
+                            icon="check-circle",
+                            color_icon="#096C11",
+                            url=reverse(
+                                "view_finding", args=(finding.pk,)
+                            ),
+                        ),
+                        robust=True,
+                    )
+
+                response_data = serializers.RetestDetailSerializer(
+                    finding,
+                    context=self.get_serializer_context(),
+                ).data
+
+        except Exception:
+            if (
+                uploaded_file is not None
+                and uploaded_file.file
+                and uploaded_file.file._committed
+            ):
+                uploaded_file.file.storage.delete(
+                    uploaded_file.file.name
+                )
+            raise
+
+        return Response(
+            response_data,
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        request=serializers.PeerReviewCommentSerializer,
+        responses={201: serializers.NoteSerializer},
+    )
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def comments(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = serializers.PeerReviewCommentSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
+
+        finding = Finding.objects.select_for_update().get(
+            pk=finding.pk
+        )
+
+        self.check_object_permissions(request, finding)
+
+        if (
+            not finding.under_review
+            or not finding.tags.filter(
+                name="devsecops_hacker"
+            ).exists()
+        ):
+            return Response(
+                {"error": "Finding is not under Retest."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        note = Notes.objects.create(
+            entry=serializer.validated_data["entry"],
+            author=request.user,
+            private=True,
+        )
+
+        finding.notes.add(note)
+
+        return Response(
+            serializers.NoteSerializer(
+                note,
+                context=self.get_serializer_context(),
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        request=serializers.PeerReviewEvidenceSerializer,
+        responses={201: serializers.PeerReviewEvidenceResponseSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        parser_classes=(MultiPartParser,),
+    )
+    def evidence(self, request, pk=None):
+        finding = self.get_object()
+
+        serializer = serializers.PeerReviewEvidenceSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
+
+        files = serializer.validated_data["files"]
+        description = serializer.validated_data.get("description", "")
+
+        saved_files = []
+        result = []
+
+        try:
+            with transaction.atomic():
+                finding = Finding.objects.select_for_update().get(
+                    pk=finding.pk
+                )
+
+                self.check_object_permissions(request, finding)
+
+                if (
+                    not finding.under_review
+                    or not finding.tags.filter(
+                        name="devsecops_hacker"
+                    ).exists()
+                ):
+                    return Response(
+                        {"error": "Finding is not under Retest."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                for file in files:
+                    evidence = FileUpload(
+                        title=f"Review Proof - {uuid4().hex}",
+                        file=file,
+                    )
+
+                    saved_files.append(evidence)
+                    evidence.save()
+                    finding.files.add(evidence)
+
+                    result.append({
+                        "id": evidence.pk,
+                        "title": evidence.title,
+                        "download_url": reverse(
+                            "finding-download-file",
+                            kwargs={
+                                "pk": finding.pk,
+                                "file_id": evidence.pk,
+                            },
+                        ),
+                    })
+
+                note = Notes.objects.create(
+                    author=request.user,
+                    private=True,
+                    entry=(
+                        "Retest evidence added\n"
+                        f"Evidence IDs: {[item['id'] for item in result]}\n"
+                        f"Description: {description}"
+                    ),
+                )
+
+                finding.notes.add(note)
+
+        except Exception:
+            for evidence in saved_files:
+                if evidence.file and evidence.file._committed:
+                    evidence.file.storage.delete(evidence.file.name)
             raise
 
         return Response(

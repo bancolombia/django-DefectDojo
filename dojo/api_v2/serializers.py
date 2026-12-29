@@ -3486,6 +3486,69 @@ class PeerReviewEvidenceResponseSerializer(serializers.Serializer):
     finding_id = serializers.IntegerField()
     files = PeerReviewEvidenceItemSerializer(many=True)
 
+class RetestListSerializer(PeerReviewListSerializer):
+    pass
+
+
+class RetestDetailSerializer(PeerReviewDetailSerializer):
+    class Meta(PeerReviewDetailSerializer.Meta):
+        fields = PeerReviewDetailSerializer.Meta.fields + [
+            "duplicate",
+            "false_p",
+            "out_of_scope",
+        ]
+
+
+class RetestRequestSerializer(serializers.Serializer):
+    entry = serializers.CharField(
+        required=True,
+        max_length=2400,
+        allow_blank=False,
+    )
+    proof_file = serializers.FileField(required=False)
+
+    allowed_extensions = [
+        ".jpg", ".png", ".pdf", ".mp4",
+        ".webm", ".avi", ".mov", ".mkv", ".json",
+    ]
+
+    def validate_proof_file(self, file):
+        try:
+            validate_type_file(file, self.allowed_extensions)
+            FileUpload(title=file.name, file=file).clean()
+        except ValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+
+        return file
+
+
+class RetestClearSerializer(RetestRequestSerializer):
+    allowed_extensions = [
+        ".jpg", ".png", ".pdf", ".mp4",
+        ".webm", ".avi", ".mov", ".mkv",
+    ]
+    retest_status = serializers.ChoiceField(
+        choices=(
+            "active",
+            "is_mitigated",
+            "duplicate",
+            "false_p",
+            "out_of_scope",
+        ),
+        required=True,
+    )
+
+    def validate(self, attrs):
+        if hasattr(self.initial_data, "getlist"):
+            values = self.initial_data.getlist("retest_status")
+
+            if len(values) != 1:
+                raise serializers.ValidationError({
+                    "retest_status": "Select only one Retest status."
+                })
+
+        return super().validate(attrs)
+
 class FindingCloseSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
     is_mitigated = serializers.BooleanField(required=False)
