@@ -3,7 +3,7 @@ import base64
 import csv
 import logging
 import mimetypes
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -2184,6 +2184,14 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            serializers.RetestFilterSerializer,
+        ],
+    ),
+)
+
 class RetestViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Finding.objects.none()
     serializer_class = serializers.RetestListSerializer
@@ -2223,6 +2231,34 @@ class RetestViewSet(viewsets.ReadOnlyModelViewSet):
                 duplicate=False,
                 under_review=False,
             )
+
+        elif self.action in ("list", "retrieve"):
+            findings = findings.filter(
+                review_requested_by__isnull=False,
+            )
+
+            if self.action == "list":
+                filters = serializers.RetestFilterSerializer(
+                    data=self.request.query_params.dict(),
+                )
+                filters.is_valid(raise_exception=True)
+
+                if "date" in filters.validated_data:
+                    findings = findings.filter(
+                        last_reviewed__date=filters.validated_data["date"],
+                    )
+                else:
+                    days = filters.validated_data["days"]
+
+                    findings = findings.filter(
+                        last_reviewed__gte=timezone.now() - timedelta(days=days),
+                    )
+
+                if "active" in filters.validated_data:
+                    findings = findings.filter(
+                        active=filters.validated_data["active"],
+                    )
+
         else:
             findings = findings.filter(under_review=True)
 

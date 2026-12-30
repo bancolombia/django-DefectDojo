@@ -3486,9 +3486,30 @@ class PeerReviewEvidenceResponseSerializer(serializers.Serializer):
     finding_id = serializers.IntegerField()
     files = PeerReviewEvidenceItemSerializer(many=True)
 
-class RetestListSerializer(PeerReviewListSerializer):
-    pass
+class RetestFilterSerializer(serializers.Serializer):
+    days = serializers.IntegerField(
+        required=False,
+        default=30,
+        min_value=1,
+        max_value=3650,
+    )
+    active = serializers.BooleanField(
+        required=False,
+    )
+    date = serializers.DateField(
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        help_text="YYYY-MM-DD",
+    )
 
+class RetestListSerializer(PeerReviewListSerializer):
+    class Meta(PeerReviewListSerializer.Meta):
+        fields = PeerReviewListSerializer.Meta.fields + [
+            "active",
+            "verified",
+            "is_mitigated",
+        ]
+        read_only_fields = fields
 
 class RetestDetailSerializer(PeerReviewDetailSerializer):
     class Meta(PeerReviewDetailSerializer.Meta):
