@@ -3368,7 +3368,7 @@ class PeerReviewDetailSerializer(PeerReviewListSerializer):
     evidence = serializers.SerializerMethodField()
 
     def get_comments(self, obj):
-        notes = obj.notes.filter(private=False).order_by("-date")
+        notes = obj.notes.all().order_by("-date")
 
         return PeerReviewNoteSerializer(
             notes,
@@ -3485,6 +3485,90 @@ class PeerReviewEvidenceItemSerializer(serializers.Serializer):
 class PeerReviewEvidenceResponseSerializer(serializers.Serializer):
     finding_id = serializers.IntegerField()
     files = PeerReviewEvidenceItemSerializer(many=True)
+
+class RetestFilterSerializer(serializers.Serializer):
+    days = serializers.IntegerField(
+        required=False,
+        default=30,
+        min_value=1,
+        max_value=3650,
+    )
+    active = serializers.BooleanField(
+        required=False,
+    )
+    date = serializers.DateField(
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        help_text="YYYY-MM-DD",
+    )
+
+class RetestListSerializer(PeerReviewListSerializer):
+    class Meta(PeerReviewListSerializer.Meta):
+        fields = PeerReviewListSerializer.Meta.fields + [
+            "active",
+            "verified",
+            "is_mitigated",
+        ]
+        read_only_fields = fields
+
+class RetestDetailSerializer(PeerReviewDetailSerializer):
+    class Meta(PeerReviewDetailSerializer.Meta):
+        fields = PeerReviewDetailSerializer.Meta.fields + [
+            "duplicate",
+            "false_p",
+            "out_of_scope",
+        ]
+
+
+class RetestRequestSerializer(serializers.Serializer):
+    entry = serializers.CharField(
+        required=True,
+        max_length=2400,
+        allow_blank=False,
+    )
+    proof_file = serializers.FileField(required=False)
+
+    allowed_extensions = [
+        ".jpg", ".png", ".pdf", ".mp4",
+        ".webm", ".avi", ".mov", ".mkv", ".json",
+    ]
+
+    def validate_proof_file(self, file):
+        try:
+            validate_type_file(file, self.allowed_extensions)
+            FileUpload(title=file.name, file=file).clean()
+        except ValidationError as exc:
+            raise serializers.ValidationError(exc.messages)
+
+        return file
+
+
+class RetestClearSerializer(RetestRequestSerializer):
+    allowed_extensions = [
+        ".jpg", ".png", ".pdf", ".mp4",
+        ".webm", ".avi", ".mov", ".mkv",
+    ]
+    retest_status = serializers.ChoiceField(
+        choices=(
+            "active",
+            "is_mitigated",
+            "duplicate",
+            "false_p",
+            "out_of_scope",
+        ),
+        required=True,
+    )
+
+    def validate(self, attrs):
+        if hasattr(self.initial_data, "getlist"):
+            values = self.initial_data.getlist("retest_status")
+
+            if len(values) != 1:
+                raise serializers.ValidationError({
+                    "retest_status": "Select only one Retest status."
+                })
+
+        return super().validate(attrs)
 
 class FindingCloseSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)

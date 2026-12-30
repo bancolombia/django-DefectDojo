@@ -1662,8 +1662,9 @@ def risk_unaccept(request, fid):
 
 @user_is_authorized(Finding, Permissions.Finding_View, "fid")
 def request_finding_review(request, fid):
-   
+
     finding = get_object_or_404(Finding, id=fid)
+    is_retest = finding_helper.is_retest_finding(finding)
     user = get_object_or_404(Dojo_User, id=request.user.id)
     form = ReviewFindingForm(finding=finding, user=user)
     finding_choices = Finding.objects.filter(duplicate=False,
@@ -1671,19 +1672,43 @@ def request_finding_review(request, fid):
                                                  test__engagement=finding.test.engagement,
                                                  active=True).order_by('title')
 
+    if is_retest:
+        finding_choices = finding_choices.filter(
+            tags__name="devsecops_hacker"
+        ).distinct()
+    else:
+        finding_choices = finding_choices.exclude(
+            tags__name="devsecops_hacker"
+        )
 
     if settings.ENABLE_FILTER_FOR_TAG_RED_TEAM:
         finding_choices = exclude_test_or_finding_with_tag(
             objs=finding_choices,
             user=request.user)
 
-    form.fields['findings_review'].queryset = finding_choices
+    if is_retest:
+        form.fields["findings_review"].queryset = (
+            form.fields["findings_review"].queryset.filter(
+                pk__in=finding_choices.values("pk")
+            )
+        )
+    else:
+        form.fields["findings_review"].queryset = finding_choices
     if fid:
         form.fields['findings_review'].initial = {fid}
     # in order to review a finding, we need to capture why a review is needed
     # we can do this with a Note
     if request.method == "POST":
         form = ReviewFindingForm(request.POST, request.FILES, finding=finding, user=user)
+
+        if is_retest:
+            form.fields["findings_review"].queryset = (
+                form.fields["findings_review"].queryset.filter(pk__in=finding_choices.values("pk"))
+            )
+        else:
+            form.fields["findings_review"].queryset = (
+                form.fields["findings_review"].queryset.exclude(tags__name="devsecops_hacker")
+            )
 
         if form.is_valid():
             now = timezone.now()
@@ -1712,17 +1737,36 @@ def request_finding_review(request, fid):
             reviewers_usernames = [user.username for user in reviewers]
             logger.debug(f"Asking {reviewers_string} for review")
             finding_ids = [f.id for f in findings]
-            role, tag_name = finding_helper.get_group_reviewers_for_finding(findings[0])
-            groups = ["Reviewers_" + role, "Reviewers_" + tag_name]
+            if is_retest:
+                groups = ["Reviewers_devsecops_hacker"]
+            else:
+                role, tag_name = finding_helper.get_group_reviewers_for_finding(findings[0])
+                groups = ["Reviewers_" + role, "Reviewers_" + tag_name]
             grops_validation = GeneralSettings.get_value("GROUPS_SECURITY_PEER_REVIEW", ["Reviewers_Maintainer"])
             if set(groups) & set(grops_validation):
-                create_azure_work_item_task.apply_async(args=(
-                        f"Request Peer Review {fid}",
-                        form.cleaned_data.get("entry"),
-                        user.username,
-                        form.cleaned_data.get("proof_file"),
-                        finding_ids,
-                ))
+                title = (
+                    f"Request Retest {finding_ids[0]}"
+                    if is_retest
+                    else f"Request Peer Review {fid}"
+                )
+
+                if is_retest:
+                    evidence = uploaded_file.id if uploaded_file else None
+                else:
+                    evidence = form.cleaned_data.get("proof_file")
+
+                task_args = (
+                    title,
+                    form.cleaned_data.get("entry"),
+                    user.username,
+                    evidence,
+                    finding_ids,
+                )
+
+                if is_retest:
+                    task_args += (True,)
+
+                create_azure_work_item_task.apply_async(args=task_args)
             
             for finding in findings:
                 finding.notes.add(new_note)
