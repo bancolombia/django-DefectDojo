@@ -3368,7 +3368,7 @@ class PeerReviewDetailSerializer(PeerReviewListSerializer):
     evidence = serializers.SerializerMethodField()
 
     def get_comments(self, obj):
-        notes = obj.notes.filter(private=False).order_by("-date")
+        notes = obj.notes.all().order_by("-date")
 
         return PeerReviewNoteSerializer(
             notes,
